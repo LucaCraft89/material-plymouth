@@ -190,7 +190,8 @@ def hook_install(ctx):
             yes=ctx.yes,
             if_changed=True,
             no_cmdline=bool(ctx.options.get("no-cmdline")) or package,
-            ask=_ask,
+            ask=getattr(ctx, "ask", None)
+            or _ask,  # the installer's question: shown without the progress line on top, and False when nobody can answer
             log=lambda *_a: None,
             progress=ctx.progress,
         )

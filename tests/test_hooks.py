@@ -105,6 +105,37 @@ class Detect(Base):
         self.assertTrue(any("not applied" in x for x in d["details"]))
 
 
+class Asks(Base):
+    """Editing the kernel command line needs the person's consent: with `--yes` it is given, otherwise the installer's `ctx.ask` is asked (once), and no answer means no edit."""
+
+    def edited(self):
+        return any(
+            c[:2] == ["grubby", "--update-kernel=ALL"] for c in self.fs.calls
+        )  # Fedora edits the boot entries with grubby
+
+    def test_without_yes_the_question_goes_through_the_installers_ask(self):
+        asked = []
+        hooks.hook_install(self.ctx(yes=False, ask=lambda text: asked.append(text) or True))
+        self.assertEqual(len(asked), 1)
+        self.assertIn("kernel command line", asked[0])
+        self.assertTrue(self.edited())
+
+    def test_a_no_leaves_the_command_line_alone_and_the_theme_is_still_installed(self):
+        hooks.hook_install(self.ctx(yes=False, ask=lambda text: False))
+        self.assertFalse(self.edited())
+        self.assertTrue((self.root / THEME / "material.script").is_file())
+
+    def test_nobody_to_ask_is_a_no(self):  # the default ctx.ask of a core run by a script
+        hooks.hook_install(self.ctx(yes=False))
+        self.assertFalse(self.edited())
+
+    def test_yes_asks_nothing(self):
+        asked = []
+        hooks.hook_install(self.ctx(yes=True, ask=lambda text: asked.append(text) or False))
+        self.assertEqual(asked, [])
+        self.assertTrue(self.edited())
+
+
 class Install(Base):
     def test_choosing_the_part_applies_the_theme(self):
         r = hooks.hook_install(self.ctx())
