@@ -1,3 +1,10 @@
+material-plymouth (1.1.1) unstable; urgency=medium
+
+  * The part installs Plymouth's script and label plugins itself on a source or
+    bundle install when they are missing.
+
+ -- LucaCraft89 <noreply@users.noreply.github.com>  Sat, 28 Nov 2026 13:00:00 +0000
+
 material-plymouth (1.1.0) unstable; urgency=medium
 
   * The installer screen asks the loading bar, the motion and the command line (install.questions).

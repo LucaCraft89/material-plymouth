@@ -12,7 +12,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import adapter, apply
+from . import adapter, apply, deps
 from .system import THEME_NAME, System
 
 SRC = (
@@ -167,7 +167,13 @@ def hook_install(ctx):
         return {"changed": False, "notes": hook_plan(ctx)}
     package = ctx.how == "package"
     notes = lay_down(ctx)
+    tried = None
     try:
+        if deps.wanted(ctx) and deps.missing(system):
+            ok, tried = deps.install(system)
+            if ok:
+                notes.append(tried)
+                tried = None
         if package and not apply.read_state(system):
             return {
                 "changed": bool(notes),
@@ -187,7 +193,7 @@ def hook_install(ctx):
         )
         if not res.ok:
             _report(res)
-            raise RuntimeError("; ".join(res.messages))
+            raise RuntimeError(("; ".join([tried] + res.messages)) if tried else "; ".join(res.messages))
     except BaseException:
         if notes:  # a part that failed is not left half installed: what this run put there goes again
             take_away(ctx)
