@@ -26,7 +26,7 @@ class Versions(unittest.TestCase):
     def test_all_three_need_the_core_with_the_plugin_api_and_not_material_grub(self):
         for f in ("rpm/material-plymouth.spec", "arch/PKGBUILD", "debian/debian/control"):
             text = (PK / f).read_text()
-            self.assertRegex(text, r"material-boot-core\s*(>=|\(>=)\s*1\.0\.0", f)
+            self.assertRegex(text, r"material-boot-core\s*(>=|\(>=)\s*1\.2\.0", f)
             for line in text.splitlines():
                 if re.match(r"(Requires:|Depends:|depends=)", line):
                     self.assertNotIn("material-grub", line, f"{f}: this part needs only the core")

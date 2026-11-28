@@ -4,7 +4,7 @@
 # (material_plymouth/hooks.py) as a package install:
 #   configure  (install and upgrade) record the part; if the theme was applied before, render it again with the new code (only if the look changed; never the
 #              kernel command line). A first install applies nothing: turning the boot splash on is the person's own act (`material-boot plymouth apply`, or the
-#              GUI), because it rebuilds the initramfs and may edit the kernel command line.
+#              editor), because it rebuilds the initramfs and may edit the kernel command line.
 #   remove     the package is going away: take the theme out again the way apply put it in (restores the previous default theme, rebuilds the initramfs) and
 #              forget the part
 here=$(cd "$(dirname "$0")/.." && pwd)   # /usr/share/material-plymouth
