@@ -163,7 +163,7 @@ def main(argv, core):
     if os.geteuid() != 0 and not root and not getattr(args, "dry_run", False):
         core.elevate(["plymouth", *argv], [f"/{apply.THEMES}", "/var/lib"])
     if args.cmd == "apply":
-        regen = (lambda: tuple(_run_ok(system, ["material-grub", "apply"]))) if shutil.which("material-grub") else None
+        regen = _grub_regen(system, core)
         res = apply.apply(
             system,
             conf,
@@ -186,13 +186,21 @@ def main(argv, core):
     return 0 if res.ok else 1
 
 
+def _grub_regen(system, core):
+    """What to run to rebuild grub.cfg when the kernel command line changed: `material-boot grub apply`, and only when the GRUB part is installed (else None)."""
+    if "grub" not in tuple(getattr(core, "parts", ())):
+        return None
+    exe = os.environ.get("MB_CLI_SELF") or shutil.which("material-boot")
+    return (lambda: tuple(_run_ok(system, [exe, "grub", "apply"]))) if exe else None
+
+
 def _run_ok(system, cmd):
     rc, out = system.run(cmd)
     return rc == 0, out.strip()[-500:]
 
 
 def _report(res):
-    """The same box, journal line and `wall` as material-grub's own rollbacks, and last-error for `material-grub doctor`: material-grub's `mgsafe` does that
+    """The same box, journal line and `wall` as material-grub's own rollbacks, and last-error for `material-boot grub doctor`: material-grub's `mgsafe` does that
     and is only there when material-grub is installed (this part works without it, and then says it on its own output only)."""
     for d in ("/usr/share/material-grub/bin", "/var/lib/material-grub/pkg/bin"):
         if (Path(d) / "mgsafe.py").is_file():

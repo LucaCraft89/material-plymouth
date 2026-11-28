@@ -34,6 +34,32 @@ if [ $# -eq 0 ]; then cat "$f" 2>/dev/null || echo bgrt; elif [ "$1" = "--reset"
 """
 
 
+class GrubRegen(unittest.TestCase):
+    """After a change of the kernel command line grub.cfg is rebuilt with `material-boot grub apply`: the old `material-grub` command is gone."""
+
+    def setUp(self):
+        from material_plymouth import plugin
+
+        self.plugin = plugin
+        self.ran = []
+        self.system = type("S", (), {"run": lambda s, cmd: (self.ran.append(cmd) or 0, "")})()
+
+    def test_without_the_grub_part_there_is_nothing_to_rebuild(self):
+        core = type("C", (), {"parts": ("plymouth",)})()
+        self.assertIsNone(self.plugin._grub_regen(self.system, core))
+
+    def test_with_the_grub_part_it_runs_material_boot_grub_apply(self):
+        core = type("C", (), {"parts": ("grub", "plymouth")})()
+        old = os.environ.get("MB_CLI_SELF")
+        os.environ["MB_CLI_SELF"] = "/usr/bin/material-boot"
+        try:
+            regen = self.plugin._grub_regen(self.system, core)
+        finally:
+            os.environ.pop("MB_CLI_SELF") if old is None else os.environ.update(MB_CLI_SELF=old)
+        self.assertEqual(regen(), (True, ""))
+        self.assertEqual(self.ran, [["/usr/bin/material-boot", "grub", "apply"]])
+
+
 class Command(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
