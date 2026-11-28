@@ -186,6 +186,84 @@ class Fedora(Base):
         self.assertTrue(any("could not list" in m for m in r.messages))
 
 
+class Reports(Base):
+    """The part says what it is doing, step by step: the minute-long initramfs rebuild must never run in silence (it looked frozen on a real machine)."""
+
+    def run_apply(self, **kw):
+        self.machine()
+        events, order = [], []
+        real = self.fs.run
+
+        def spy(cmd, *a, **k):
+            order.append(("run", list(cmd)))
+            return real(cmd, *a, **k)
+
+        self.fs.run = spy
+        sink = lambda ev: (events.append(ev), order.append(("event", ev)))  # noqa: E731
+        res = self.apply(progress=sink, **kw)
+        return res, events, order
+
+    def steps(self, events):
+        return [e["text"] for e in events if e["event"] == "step"]
+
+    def test_the_steps_come_in_order_with_the_long_one_named(self):
+        res, events, _ = self.run_apply()
+        self.assertEqual(res.status, "applied", res.messages)
+        texts = self.steps(events)
+        want = ["Rendering the theme", "Backing up what will change", "Installing the theme and making it the default"]
+        self.assertEqual(texts[:3], want)
+        self.assertEqual([t for t in texts if t.startswith("Rebuilding")], ["Rebuilding the initramfs with dracut"])
+        self.assertEqual(texts[-1], "Checking every rebuilt initramfs")
+        self.assertLess(
+            texts.index("Rebuilding the initramfs with dracut"), texts.index("Checking every rebuilt initramfs")
+        )
+
+    def test_a_step_is_announced_before_the_command_that_takes_the_time(self):
+        _res, _events, order = self.run_apply()
+        last_step = None
+        seen = {}
+        for kind, what in order:
+            if kind == "event" and what["event"] == "step":
+                last_step = what["text"]
+            elif kind == "run" and what and what[0] == "dracut":
+                seen["dracut"] = last_step
+            elif kind == "run" and what and what[0] == "lsinitrd":
+                seen.setdefault("lsinitrd", last_step)
+        self.assertEqual(seen["dracut"], "Rebuilding the initramfs with dracut")
+        self.assertEqual(seen["lsinitrd"], "Checking every rebuilt initramfs")
+
+    def test_every_checked_image_is_a_detail(self):
+        res, events, _ = self.run_apply()
+        details = [e["text"] for e in events if e["event"] == "detail"]
+        for name in res.state["images"]:
+            self.assertIn(f"ok: {name}", details)
+
+    def test_a_refusal_before_any_work_reports_no_step_of_the_work(self):
+        self.machine()
+        events = []
+        res = self.apply(progress=events.append, dry_run=True)
+        self.assertEqual(res.status, "dry-run")
+        self.assertFalse(
+            [
+                e
+                for e in events
+                if e["event"] == "step" and e["text"].startswith(("Backing", "Installing", "Rebuilding"))
+            ]
+        )
+
+    def test_remove_reports_its_long_step_too(self):
+        self.machine()
+        self.apply()
+        events = []
+        res = self.remove(progress=events.append)
+        self.assertEqual(res.status, "removed", res.messages)
+        self.assertIn("Rebuilding the initramfs with dracut", [e["text"] for e in events if e["event"] == "step"])
+
+    def test_nobody_listening_is_fine(self):
+        self.machine()
+        self.assertEqual(self.apply().status, "applied")
+
+
 class Rollback(Base):
     """A failure at any step puts the machine back exactly as it was."""
 

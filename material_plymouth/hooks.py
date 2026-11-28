@@ -170,6 +170,8 @@ def hook_install(ctx):
     tried = None
     try:
         if deps.wanted(ctx) and deps.missing(system):
+            ctx.progress({"event": "step", "text": "Installing Plymouth's packages"})
+            ctx.progress({"event": "detail", "text": "missing: " + ", ".join(deps.missing(system))})
             ok, tried = deps.install(system)
             if ok:
                 notes.append(tried)
@@ -190,6 +192,7 @@ def hook_install(ctx):
             no_cmdline=bool(ctx.options.get("no-cmdline")) or package,
             ask=_ask,
             log=lambda *_a: None,
+            progress=ctx.progress,
         )
         if not res.ok:
             _report(res)
@@ -224,7 +227,7 @@ def hook_uninstall(ctx):
         }
     notes = []
     if theme:
-        res = apply.remove(system, yes=True, ask=_ask, log=lambda *_a: None)
+        res = apply.remove(system, yes=True, ask=_ask, log=lambda *_a: None, progress=ctx.progress)
         if not res.ok:
             raise RuntimeError("; ".join(res.messages))
         notes = res.messages

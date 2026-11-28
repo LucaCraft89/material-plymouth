@@ -85,6 +85,18 @@ def _ask(text):
         return False
 
 
+def _progress(say):
+    """The command line's view of the steps of apply and remove: one line per step (the installer draws them itself, with the time)."""
+
+    def show(ev):
+        if ev.get("event") == "step":
+            say(f"  > {ev['text']}")
+        elif ev.get("event") == "detail":
+            say(f"      {ev['text']}")
+
+    return show
+
+
 def _print(res, say):
     for m in res.messages:
         say(("  " if res.ok else "  ! ") + m)
@@ -164,9 +176,10 @@ def main(argv, core):
             ask=_ask,
             log=say,
             regen_grub=regen,
+            progress=_progress(say),
         )
     else:
-        res = apply.remove(system, yes=args.yes, ask=_ask, log=say, dry_run=args.dry_run)
+        res = apply.remove(system, yes=args.yes, ask=_ask, log=say, dry_run=args.dry_run, progress=_progress(say))
     _print(res, say)
     if res.status == "rolled-back":
         _report(res)

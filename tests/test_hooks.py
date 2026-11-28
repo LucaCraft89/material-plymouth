@@ -61,6 +61,33 @@ class Entry(unittest.TestCase):
         self.assertTrue(set(listed) <= set(plugins.HOOKS))
 
 
+class Reports(Base):
+    """What the part reports reaches the installer's one view (ctx.progress), instead of being thrown away."""
+
+    def test_the_install_reports_its_steps_through_the_context(self):
+        events = []
+        hooks.hook_install(self.ctx(progress=events.append))
+        steps = [e["text"] for e in events if e["event"] == "step"]
+        self.assertIn("Rendering the theme", steps)
+        self.assertIn("Rebuilding the initramfs with dracut", steps)
+
+    def test_the_removal_reports_its_steps_too(self):
+        hooks.hook_install(self.ctx())
+        events = []
+        hooks.hook_uninstall(self.ctx(progress=events.append))
+        self.assertIn("Rebuilding the initramfs with dracut", [e["text"] for e in events if e["event"] == "step"])
+
+    def test_the_command_line_prints_a_line_per_step(self):
+        from material_plymouth import plugin
+
+        out = []
+        show = plugin._progress(out.append)
+        show({"event": "step", "text": "Rendering the theme"})
+        show({"event": "detail", "text": "1920x1080"})
+        show({"event": "ok", "text": "ignored"})
+        self.assertEqual(out, ["  > Rendering the theme", "      1920x1080"])
+
+
 class Detect(Base):
     def test_nothing_is_found_on_a_fresh_machine(self):
         self.assertFalse(hooks.hook_detect(self.ctx())["found"])
