@@ -52,7 +52,7 @@ def _parser():
     b.add_argument("--indicator", choices=("ring", "bar"))
     b.add_argument("--size", help="WxH of the screen (default: the display's)")
     pv = sub.add_parser("preview", help="a still picture of what the theme shows (boot, password or shutdown)")
-    pv.add_argument("screen", choices=("boot", "password", "shutdown"))
+    pv.add_argument("screen", choices=("boot", "password", "shutdown", "reboot"))
     pv.add_argument("file")
     pv.add_argument("--style", choices=("rail", "clean", "list", "split"))
     pv.add_argument("--motion", choices=("full", "calm", "off"))

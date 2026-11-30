@@ -95,12 +95,15 @@ class Files(Base):
 
 class Cadence(Base):
     def test_values(self):
-        self.assertEqual(theme.cadence("off", 1080), {"rate": 0, "bar": 0, "pulse": 0, "morph": 0})
+        self.assertEqual(
+            theme.cadence("off", 1080), {"rate": 0, "small": 0, "large": 0, "bar": 0, "pulse": 0, "morph": 0, "per": 0}
+        )
         full, calm = theme.cadence("full", 1080), theme.cadence("calm", 1080)
         self.assertGreater(calm["rate"], full["rate"])
         self.assertGreater(calm["bar"], full["bar"])
         self.assertEqual((calm["pulse"], calm["morph"]), (0, 0), "calm: no pulse, no morph")
         self.assertTrue(full["pulse"] and full["morph"])
+        self.assertLess(full["small"], full["large"], "the small shapes the eye follows are updated more often than the big faint ones")
 
     def test_a_bigger_screen_updates_less_often(self):
         a, b = theme.cadence("full", 1080), theme.cadence("full", 2160)
@@ -128,11 +131,15 @@ class Cadence(Base):
         self.assertIn("Plymouth.SetRefreshFunction", s)
         self.assertNotIn("place_rot(k", s, "but nothing else moves")
 
-    def test_one_shape_per_frame_at_most(self):
+    def test_small_shapes_turn_often_and_big_faint_ones_seldom(self):
         s = self.build(motion="full")["script"]
-        rate = int(re.search(r"RATE = (\d+)", s).group(1))
-        n = int(re.search(r"rot_n = (\d+)", s).group(1))
-        self.assertGreaterEqual(rate, n, "each turning shape gets its own frame in the cycle")
+        names = re.findall(r'rot_img\[\d+\] = load\("(\w+)\.png"\)', s)
+        ev = [int(v) for v in re.findall(r"rot_ev\[\d+\] = (\d+)", s)]
+        self.assertEqual(len(names), len(ev))
+        by = dict(zip(names, ev))
+        self.assertLessEqual(by["cookie"] if "cookie" in by else min(ev), 2, "the cookie the eye follows is updated every other frame at most")
+        self.assertTrue(all(by[n] > by.get("cookie", 2) for n in names if n.startswith("bg_")), "the big faint shapes behind are updated less often")
+        self.assertIn("(frame + ri) % rot_ev[ri] == 0", s, "staggered, so the frames cost about the same")
 
     def test_a_morph_only_in_the_list_styles_and_only_at_full(self):
         self.assertNotIn("_m0.png", self.build("rail", "full", indicator="bar")["script"])
@@ -193,7 +200,7 @@ class Options(Base):
     def test_the_prompt_and_the_messages_are_always_there(self):
         for style in ("rail", "list", "split"):
             r = self.build(style)
-            for n in ("pw_field", "pw_dot", "pw_label", "msg_shutdown", "msg_updates", "dot", "tdot", "stop"):
+            for n in ("pw_field", "pw_dot", "pw_label", "msg_shutdown", "msg_reboot", "msg_updates", "dot", "tdot", "stop"):
                 self.assertTrue((r["dir"] / f"{n}.png").is_file(), f"{style}: {n}")
             for fn in ("SetDisplayPasswordFunction", "SetDisplayNormalFunction", "SetBootProgressFunction", "GetMode"):
                 self.assertIn(fn, r["script"])
@@ -233,7 +240,7 @@ class Preview(unittest.TestCase):
     def test_each_screen_has_the_size_and_is_not_flat(self):
         from PIL import ImageStat
 
-        shots = {s: theme.preview(self.look(), 1280, 720, s) for s in ("boot", "password", "shutdown")}
+        shots = {s: theme.preview(self.look(), 1280, 720, s) for s in ("boot", "password", "shutdown", "reboot")}
         for s, im in shots.items():
             self.assertEqual(im.size, (1280, 720), s)
             self.assertGreater(max(ImageStat.Stat(im).stddev), 5, f"{s} is drawn")
@@ -241,6 +248,7 @@ class Preview(unittest.TestCase):
         self.assertNotEqual(a.tobytes(), b.tobytes())
         self.assertNotEqual(a.tobytes(), c.tobytes())
         self.assertNotEqual(b.tobytes(), c.tobytes())
+        self.assertNotEqual(c.tobytes(), shots["reboot"].tobytes(), "a restart says Restarting, not Shutting down")
 
     def test_the_password_screen_shows_the_field_and_no_bar(self):
         im = theme.preview(self.look(), 1280, 720, "password")
@@ -344,7 +352,9 @@ class Indicator(unittest.TestCase):
     def test_the_dots_stay_in_budget(self):
         for style in ("split", "rail", "list"):
             _pl, g = self.geo(style, "ring")
-            self.assertLessEqual(g["L"] / g["step"], 460, style)  # the script updates these every other frame
+            self.assertLessEqual(g["L"] / g["step"], 520, style)  # the script moves all the wave's dots every frame (a few multiplications each)
+            self.assertLessEqual(g["step"], g["stroke"] / 2.5, f"{style}: dots must overlap into a solid line, not show as beads")
+            self.assertLessEqual(g["tstep"], g["stroke"] / 2.5, f"{style}: the track too")
 
     def test_where_the_ring_goes(self):
         pl, g = self.geo("split", "ring")

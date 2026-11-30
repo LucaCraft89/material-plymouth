@@ -247,8 +247,9 @@ def text_line(look, text, size, weight=420):
 
 MESSAGES = {
     "msg_shutdown": "Shutting down",
+    "msg_reboot": "Restarting",
     "msg_updates": "Installing updates",
-}  # Plymouth's mode says shutdown or updates, not poweroff or reboot
+}  # Plymouth's modes: shutdown (power off), reboot (a restart: newer Plymouth, as on Fedora, runs it in this mode, not in shutdown), updates and its two upgrade kinds
 
 
 def message_assets(look):

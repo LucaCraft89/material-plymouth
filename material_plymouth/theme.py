@@ -2,7 +2,7 @@
 script that moves them. Everything is drawn here, at apply time: nothing is rendered in the initramfs, and no font is needed there (every string is a picture).
 
 What moves, how often (the Phase 0 spike measured that rotating and moving big sprites is what costs: the cadence is the budget):
-  full   shapes and cookies turn and drift one per frame in turn (each every RATE frames), the hero card pulses, the row cookie morphs, the wave runs
+  full   shapes and cookies turn and drift one per frame in turn (each every `ev` frames: the small ones often, the big faint ones seldom), the hero card pulses, the row cookie morphs, the wave runs
   calm   the same, slower and without the pulse and the morph
   off    nothing moves; the wave is a still segment (PLYMOUTH_BAR=progress still fills as the boot progresses)
 """
@@ -23,11 +23,13 @@ SHAPE_NAMES = ("cookie", "flower", "sunny", "clover")
 def cadence(motion, H):
     """Frames between two updates of the same thing. Bigger screens move more pixels: the cadence is halved for them."""
     big = 2 if H >= 1800 else 1
+    # small: frames between two updates of a small turning shape (the cookie: what the eye follows); large: of a big faint one (the shapes behind: costly to turn,
+    # slow, soft-edged). bar: the loading indicator (cheap now). morph: a frame of the cookie's change of shape lasts this many frames, `per` frames to each change.
     if motion == "off":
-        return {"rate": 0, "bar": 0, "pulse": 0, "morph": 0}
+        return {"rate": 0, "small": 0, "large": 0, "bar": 0, "pulse": 0, "morph": 0, "per": 0}
     if motion == "calm":
-        return {"rate": 8 * big, "bar": 3 * big, "pulse": 0, "morph": 0}
-    return {"rate": 4 * big, "bar": 2 * big, "pulse": 8 * big, "morph": 6}
+        return {"rate": 8 * big, "small": 4 * big, "large": 12 * big, "bar": 3 * big, "pulse": 0, "morph": 0, "per": 0}
+    return {"rate": 4 * big, "small": 2 * big, "large": 6 * big, "bar": big, "pulse": 8 * big, "morph": 3, "per": 12}
 
 
 def morph_frames(look, size, color, per=6):
@@ -98,9 +100,10 @@ def _plan(look, W, H, motion, bar, indicator):
             "z": z,
             "d": drift,
             "nm": 0,
+            "ev": cad["large"] if im.width > 0.25 * H else cad["small"],  # frames between two updates of this one
         }
         if morph_color and cad["morph"]:
-            frames = morph_frames(look, im.width, morph_color, 6)
+            frames = morph_frames(look, im.width, morph_color, cad["per"])
             for i, f in enumerate(frames):
                 pics[f"{name}_m{i}"] = (f, x, y)
             item["nm"] = len(frames)
@@ -204,10 +207,12 @@ def geometry(look, pl):
         length = 4 * (ra - rc) + 4 * (rb - rc) + 2 * math.pi * rc
         waves = max(1, round(length / lam))  # a whole number of waves: the wave closes on itself at 100 %
         g.update(stroke=stroke, gap=u(Ly.BAR_GAP) * max(0.6, f) + stroke, ring=1, rx=cx, ry=cy, ra=ra, rb=rb, rc=rc, L=length, lam=length / waves, amp=amp, bx=bx, by=by, pad=pad)
-        step = min(max(u(Ly.BAR_STEP), length / 300), stroke / 2)  # a long line has more dots a step apart, so the script's work stays what the bar's was
+        step = max(1.0, stroke / 3)  # dots a third of their size apart: they overlap into a solid line (at one stroke apart they showed as beads)
     else:
         g.update(rx=0, ry=0, ra=0, rb=0, rc=0, L=u(Ly.BAR_W) - stroke, lam=lam, amp=amp, bx=bx, by=by, pad=0)
-    g.update(step=step, tstep=step * 2)
+    if not pl["ring"]:
+        step = max(1.0, stroke / 3)
+    g.update(step=step, tstep=step)
     return g
 
 
@@ -313,7 +318,7 @@ def script(look, pl):
             f'rot_img[{i}] = load("{r["name"]}.png"); rot_spr[{i}] = Sprite(rot_img[{i}]); rot_cx[{i}] = {n(r["cx"])}; rot_cy[{i}] = {n(r["cy"])}; rot_half[{i}] = {n(r["half"])} * ZS; rot_deco[{i}] = {1 if r["name"].startswith("bg_") else 0};'
         )
         a(
-            f"rot_sp[{i}] = {n(r['sp'])}; rot_z[{i}] = {r['z']}; rot_dx[{i}] = {n(r['d'][0])}; rot_dy[{i}] = {n(r['d'][1])}; rot_fx[{i}] = {n(r['d'][2])}; rot_fy[{i}] = {n(r['d'][3])}; rot_nm[{i}] = {r['nm']};"
+            f"rot_sp[{i}] = {n(r['sp'])}; rot_z[{i}] = {r['z']}; rot_dx[{i}] = {n(r['d'][0])}; rot_dy[{i}] = {n(r['d'][1])}; rot_fx[{i}] = {n(r['d'][2])}; rot_fy[{i}] = {n(r['d'][3])}; rot_nm[{i}] = {r['nm']}; rot_ev[{i}] = {r['ev']};"
         )
         for k in range(r["nm"]):
             a(f'rot_morph[{i * 100 + k}] = load("{r["name"]}_m{k}.png");')
@@ -340,9 +345,12 @@ def script(look, pl):
     a(
         f"RING = {g['ring']}; RX = {n(g['rx'])}; RY = {n(g['ry'])}; RA = {n(g['ra'])}; RB = {n(g['rb'])}; RC = {n(g['rc'])}; IL = {n(g['L'])}; NDOT = {ndot}; NTR = {ntr};"
     )
-    a(f"PROGRESS = {1 if pl['bar_mode'] == 'progress' else 0}; shown = 0; target = 0; pw_on = 0;")
+    a(f"PROGRESS = {1 if pl['bar_mode'] == 'progress' else 0}; shown = 0; target = 0; pw_on = 0; HALF = STROKE / 2;")
     a('img_dot = load("dot.png"); img_tdot = load("tdot.png");')
     a('s_stop = add("stop.png", BX + IL, BY, 7); s_stop.SetOpacity(0);')
+    # The line is drawn from dots, and the script engine is slow: everything that does not change is worked out once, here. A dot of the wave knows its place on the
+    # line, which way is outward and the sine's phase at that place, so a frame costs a few multiplications per dot (sin(k - p) = sin k cos p - cos k sin p). Only the
+    # dots that are shown are moved, and a dot is switched on or off only where the shown stretch begins or ends.
     a("""fun ind_pt(l, off) {
   if (RING == 0) { ipx = BX + STROKE / 2 + l; ipy = BY + STROKE / 2 + off; return; }
   sa = RA - RC; sb = RB - RC; q = RC * Math.Pi / 2; rf = RC + off;
@@ -365,32 +373,86 @@ def script(look, pl):
   l = l - q;
   ipx = RX - sa + l; ipy = RY - RB - off;
 }
-for (i = 0; i < NDOT; i++) { dots[i] = Sprite(img_dot); dots[i].SetZ(6); dots[i].SetOpacity(0); }
+for (i = 0; i < NDOT; i++) {
+  ind_pt(i * STEP, 0); wx[i] = ox + ZS * (ipx - HALF); wy[i] = oy + ZS * (ipy - HALF); px0 = ipx; py0 = ipy;
+  ind_pt(i * STEP, 1); wnx[i] = ZS * (ipx - px0); wny[i] = ZS * (ipy - py0);
+  ak = 2 * Math.Pi * i * STEP / LAM; wsk[i] = Math.Sin(ak); wck[i] = Math.Cos(ak);
+  dots[i] = Sprite(img_dot); dots[i].SetZ(6); dots[i].SetOpacity(0); won[i] = 0;
+}
 for (i = 0; i < NTR; i++) {
-  tdots[i] = Sprite(img_tdot); ind_pt(i * TSTEP, 0);
-  tdots[i].SetPosition(ox + ZS * (ipx - STROKE / 2), oy + ZS * (ipy - STROKE / 2), 5); tdots[i].SetOpacity(0); tvis[i] = 0;
+  ind_pt(i * TSTEP, 0);
+  tdots[i] = Sprite(img_tdot); tdots[i].SetPosition(ox + ZS * (ipx - HALF), oy + ZS * (ipy - HALF), 5); tdots[i].SetOpacity(0); ton[i] = 0;
 }
 stop_on = 0;
+w_ia = 0; w_n = 0; t_ia = 0; t_n = 0; u_ia = 0; u_n = 0;
 fun on_progress(duration, progress) { if (progress > target) target = progress; }
 Plymouth.SetBootProgressFunction(on_progress);
+fun ind_hide_w(a0, c) { for (hi = 0; hi < c; hi++) { hk = a0 + hi; if (hk >= NDOT) hk = hk - NDOT; if (won[hk]) { won[hk] = 0; dots[hk].SetOpacity(0); } } }
+fun ind_hide_t(a0, c) { for (hi = 0; hi < c; hi++) { hk = a0 + hi; if (hk >= NTR) hk = hk - NTR; if (ton[hk]) { ton[hk] = 0; tdots[hk].SetOpacity(0); } } }
+fun ind_clear() {
+  for (hi = 0; hi < NDOT; hi++) if (won[hi]) { won[hi] = 0; dots[hi].SetOpacity(0); }
+  for (hi = 0; hi < NTR; hi++) if (ton[hi]) { ton[hi] = 0; tdots[hi].SetOpacity(0); }
+  s_stop.SetOpacity(0); stop_on = 0; w_n = 0; t_n = 0; u_n = 0;
+}
+# the wave: dots ia .. ia + n - 1 (a ring wraps), moved to this frame's wave; the ones that just left are switched off
+fun ind_wave(ia, n, amp, cp, sp) {
+  if (n > NDOT) n = NDOT;
+  if (n < 0) n = 0;
+  if (ia >= NDOT) ia = ia - NDOT;
+  if (w_n > 0) {
+    adv = ia - w_ia; if (RING && adv < 0) adv = adv + NDOT;
+    if (adv < 0 || adv > w_n) ind_hide_w(w_ia, w_n);
+    else {
+      ind_hide_w(w_ia, adv);
+      if (adv + n < w_n) ind_hide_w(w_ia + adv + n, w_n - adv - n);
+    }
+  }
+  for (wj = 0; wj < n; wj++) {
+    wi = ia + wj; if (wi >= NDOT) wi = wi - NDOT;
+    wo = amp * (wsk[wi] * cp - wck[wi] * sp);
+    dots[wi].SetPosition(wx[wi] + wnx[wi] * wo, wy[wi] + wny[wi] * wo, 6);
+    if (!won[wi]) { won[wi] = 1; dots[wi].SetOpacity(1); }
+  }
+  w_ia = ia; w_n = n;
+}
+# the track: a stretch of still dots, switched on and off only at its ends. which 0: the one stretch of a ring, or the part of a bar before the wave; 1: the part after it
+fun ind_track(which, ia, n) {
+  if (n > NTR) n = NTR;
+  if (n < 0) n = 0;
+  if (ia >= NTR) ia = ia - NTR;
+  if (which == 0) { pia = t_ia; pn = t_n; } else { pia = u_ia; pn = u_n; }
+  adv = ia - pia; if (RING && adv < 0) adv = adv + NTR;
+  if (pn > 0 && (adv < 0 || adv > pn)) { ind_hide_t(pia, pn); pn = 0; adv = 0; }
+  if (pn > 0) {
+    ind_hide_t(pia, adv);
+    if (adv + n < pn) ind_hide_t(pia + adv + n, pn - adv - n);
+  }
+  st = 0;
+  if (pn > 0) { st = pn - adv; if (st > n) st = n; }
+  for (tj = st; tj < n; tj++) {
+    ti = ia + tj; if (ti >= NTR) ti = ti - NTR;
+    if (!ton[ti]) { ton[ti] = 1; tdots[ti].SetOpacity(1); }
+  }
+  if (which == 0) { t_ia = ia; t_n = n; } else { u_ia = ia; u_n = n; }
+}
 fun ind_draw(s0, len, amp, phase) {
-  for (i = 0; i < NDOT; i++) {
-    l = i * STEP; d = l - s0;
-    if (RING && d < 0) d = d + IL;
-    if (d >= 0 && d <= len) {
-      ind_pt(l, amp * Math.Sin(2 * Math.Pi * l / LAM - phase));
-      dots[i].SetPosition(ox + ZS * (ipx - STROKE / 2), oy + ZS * (ipy - STROKE / 2), 6); dots[i].SetOpacity(1);
-    } else dots[i].SetOpacity(0);
+  cp = Math.Cos(phase); sp = Math.Sin(phase);
+  da = Math.Int(s0 / STEP); if (da * STEP < s0) da = da + 1;
+  db = Math.Int((s0 + len) / STEP); if (!RING && db >= NDOT) db = NDOT - 1;
+  ind_wave(da, db - da + 1, amp, cp, sp);
+  if (RING) {
+    ta = Math.Int((s0 + len + GAP) / TSTEP) + 1;
+    room = IL - 2 * GAP - len;
+    tn = 0; if (room >= 0) tn = Math.Int(room / TSTEP);
+    ind_track(0, ta, tn);
+  } else {
+    hn = Math.Int((s0 - GAP) / TSTEP); if (s0 - GAP <= 0) hn = 0;
+    ind_track(0, 0, hn);
+    ta = Math.Int((s0 + len + GAP) / TSTEP) + 1;
+    ind_track(1, ta, NTR - ta);
+    want = 0; if (s0 + len + GAP < IL) want = 1;
+    if (stop_on != want) { stop_on = want; s_stop.SetOpacity(want); }
   }
-  for (i = 0; i < NTR; i++) {
-    l = i * TSTEP; d = l - s0; vis = 0;
-    if (RING) { if (d < 0) d = d + IL; if (d >= len + GAP && d <= IL - GAP) vis = 1; }
-    else { if (l < s0 - GAP || l > s0 + len + GAP) vis = 1; }
-    if (tvis[i] != vis) { tvis[i] = vis; tdots[i].SetOpacity(vis); }
-  }
-  want = 0;
-  if (!RING && s0 + len + GAP < IL) want = 1;
-  if (stop_on != want) { stop_on = want; s_stop.SetOpacity(want); }
 }
 fun bar(t) {
   if (pw_on) return;
@@ -419,7 +481,7 @@ bar(0);""")
         + "); }"
     )
     if cad["rate"]:
-        body.append("  k = frame % RATE; if (k < rot_n) place_rot(k, t);")
+        body.append("  for (ri = 0; ri < rot_n; ri++) if ((frame + ri) % rot_ev[ri] == 0) place_rot(ri, t);")
     if cad["pulse"] and "card" in pl["pics"]:
         body += [
             "  if (frame % PULSE == 1) { kk = 1 + 0.02 * Math.Sin(t * 1.6); s_card.SetImage(img_card.Scale(Math.Int(card_w * kk * ZS), Math.Int(card_h * kk * ZS)));",
@@ -435,11 +497,12 @@ bar(0);""")
         a("fun refresh() {\n" + "\n".join(body) + "\n}\nPlymouth.SetRefreshFunction(refresh);")
     # ---- messages and the disk password prompt
     sx, sy = pl["slot"]
-    a('s_msg_shutdown = Sprite(load("msg_shutdown.png")); s_msg_updates = Sprite(load("msg_updates.png"));')
+    a('s_msg_shutdown = Sprite(load("msg_shutdown.png")); s_msg_reboot = Sprite(load("msg_reboot.png")); s_msg_updates = Sprite(load("msg_updates.png"));')
     a(f"SLOT_X = {n(sx)}; SLOT_Y = {n(sy)};")
-    a("""s_msg_shutdown.SetOpacity(0); s_msg_updates.SetOpacity(0);
+    a("""s_msg_shutdown.SetOpacity(0); s_msg_reboot.SetOpacity(0); s_msg_updates.SetOpacity(0);
 msg = 0;
 if (mode == "shutdown") msg = s_msg_shutdown;
+if (mode == "reboot") msg = s_msg_reboot;
 if (mode == "updates" || mode == "system-upgrade" || mode == "firmware-upgrade") msg = s_msg_updates;
 if (msg) {
   msg.SetPosition(ox + SLOT_X * ZS - msg.GetImage().GetWidth() / 2, oy + SLOT_Y * ZS - msg.GetImage().GetHeight() / 2, 6); msg.SetOpacity(1);""")
@@ -461,9 +524,7 @@ if (msg) {
     pills_hide = "s_pills.SetOpacity(0); " if any(g == "pills" for _n, _z, g in pl["static"]) else ""
     pills_show = "if (!msg) s_pills.SetOpacity(1); " if pills_hide else ""
     a(f"""fun pw_show(prompt, bullets) {{
-  pw_on = 1; {pills_hide}s_stop.SetOpacity(0); stop_on = 0;
-  for (i = 0; i < NDOT; i++) dots[i].SetOpacity(0);
-  for (i = 0; i < NTR; i++) {{ tdots[i].SetOpacity(0); tvis[i] = 0; }}
+  pw_on = 1; {pills_hide}ind_clear();
   s_pw_field.SetOpacity(1); s_pw_label.SetOpacity(1);
   for (i = 0; i < 24; i++) {{
     if (i < bullets) {{ pwd[i].SetPosition(ox + (FX + PW_X0 + i * PW_STEP) * ZS, oy + (FY + ({ph} - PWD) / 2) * ZS, 10); pwd[i].SetOpacity(1); }}
@@ -524,9 +585,9 @@ def indicator_spec(look, pl):
 
 def preview(look, W, H, screen="boot", motion="full", bar="indeterminate", indicator="ring", progress=None, t=0.0, with_indicator=True, spec_out=None):
     """A still of what the theme shows at rest, as a PIL RGB image: `boot` (the scene and the bar), `password` (the disk-password prompt with seven dots) or
-    `shutdown` (the shutdown message). It is the real layers at the real positions, and every number that is not in a layer (the bar's geometry, the prompt's
+    `shutdown` (the shutdown message) or `reboot` (the restart message). It is the real layers at the real positions, and every number that is not in a layer (the bar's geometry, the prompt's
     place, the message slot) is read from the script that build() writes, so the preview cannot drift from the theme. Used by the GUI."""
-    if screen not in ("boot", "password", "shutdown"):
+    if screen not in ("boot", "password", "shutdown", "reboot"):
         raise ValueError(f"unknown screen {screen!r}")
     pl = plan(look, W, H, motion, bar, indicator)
     if spec_out is not None:
@@ -579,9 +640,9 @@ def preview(look, W, H, screen="boot", motion="full", bar="indeterminate", indic
             items.append(
                 (10, prompts["pw_dot"], fx + int(k["PW_X0"] + i * k["PW_STEP"]), fy + int((fh - k["PWD"]) / 2))
             )
-    if screen == "shutdown":
+    if screen in ("shutdown", "reboot"):
         sx, sy = pl["slot"]
-        im = msgs["msg_shutdown"]
+        im = msgs["msg_" + screen]
         items.append((6, im, round(sx - im.width / 2), round(sy - im.height / 2)))
     for _z, im, x, y in sorted(items, key=lambda t: t[0]):
         Ly._paste(cv, im, x, y)
