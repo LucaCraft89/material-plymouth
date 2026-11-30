@@ -569,7 +569,7 @@ def indicator_spec(look, pl):
     behaviour and the timing the script uses. JSON-safe. The editor draws the moving indicator from this, so it follows the script's numbers."""
     g = geometry(look, pl)
     hexc = look.core.mgscenes.hexc
-    spec = {k: (round(v, 4) if isinstance(v, float) else v) for k, v in g.items()}
+    spec = {k: (round(v, 9) if isinstance(v, float) else v) for k, v in g.items()}
     spec.update(
         mode=pl["bar_mode"],
         every=pl["cad"]["bar"],  # 0: the wave stays still in place (motion off); else it travels
