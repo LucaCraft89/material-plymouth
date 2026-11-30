@@ -195,15 +195,18 @@ def geometry(look, pl):
     bx, by = pl["bar"]
     if pl["ring"]:
         cx, cy, hw, hh, rad = pl["ring"]
-        pad = u(Ly.RING_PAD)
+        # The wave follows the size of what it goes round: a big logo has the full wave, a small one a finer, thinner one (f from 0.3 to 1).
+        f = min(1.0, max(0.3, rad / u(140)))
+        stroke = max(2, round(stroke * max(0.6, f)))
+        amp, lam = round(amp * 1.4 * f, 2), lam * 2 * f
+        pad = round(amp + stroke / 2 + u(8))  # the wave dips inward by `amp`: the line runs far enough out that it never touches the logo
         ra, rb, rc = hw + pad, hh + pad, rad + pad
         length = 4 * (ra - rc) + 4 * (rb - rc) + 2 * math.pi * rc
-        lam = lam * 2  # the ring's waves are bigger and further apart than the bar's
         waves = max(1, round(length / lam))  # a whole number of waves: the wave closes on itself at 100 %
-        g.update(ring=1, rx=cx, ry=cy, ra=ra, rb=rb, rc=rc, L=length, lam=length / waves, amp=round(min(amp * 1.4, rc * 0.1), 2), bx=bx, by=by)
-        step = min(max(step, length / 300), stroke / 2)  # a long line has more dots a step apart, so the script's work stays what the bar's was
+        g.update(stroke=stroke, gap=u(Ly.BAR_GAP) * max(0.6, f) + stroke, ring=1, rx=cx, ry=cy, ra=ra, rb=rb, rc=rc, L=length, lam=length / waves, amp=amp, bx=bx, by=by, pad=pad)
+        step = min(max(u(Ly.BAR_STEP), length / 300), stroke / 2)  # a long line has more dots a step apart, so the script's work stays what the bar's was
     else:
-        g.update(rx=0, ry=0, ra=0, rb=0, rc=0, L=u(Ly.BAR_W) - stroke, lam=lam, amp=amp, bx=bx, by=by)
+        g.update(rx=0, ry=0, ra=0, rb=0, rc=0, L=u(Ly.BAR_W) - stroke, lam=lam, amp=amp, bx=bx, by=by, pad=0)
     g.update(step=step, tstep=step * 2)
     return g
 
@@ -486,7 +489,7 @@ def build(look, W, H, out, motion="full", bar="indeterminate", install_dir=None,
     out.mkdir(parents=True)
     pl = plan(look, W, H, motion, bar, indicator)
     pics = dict(pl["pics"])
-    for k, im in {**Ly.bar_assets(look), **Ly.prompt_assets(look), **Ly.message_assets(look)}.items():
+    for k, im in {**Ly.bar_assets(look, geometry(look, pl)["stroke"]), **Ly.prompt_assets(look), **Ly.message_assets(look)}.items():
         pics[k] = (im, 0, 0)
     for k, (im, _x, _y) in pics.items():
         im.save(out / f"{k}.png", optimize=True)
@@ -528,7 +531,7 @@ def preview(look, W, H, screen="boot", motion="full", bar="indeterminate", indic
     for r in pl["rot"]:
         im, x, y = pl["pics"][r["name"]]
         items.append((r["z"], im, x, y))
-    bars, prompts, msgs = Ly.bar_assets(look), Ly.prompt_assets(look), Ly.message_assets(look)
+    bars, prompts, msgs = Ly.bar_assets(look, geometry(look, pl)["stroke"]), Ly.prompt_assets(look), Ly.message_assets(look)
     if screen != "password" and with_indicator:
         g = geometry(look, pl)
         half = g["stroke"] / 2

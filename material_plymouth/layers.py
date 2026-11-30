@@ -201,17 +201,17 @@ def side_hero(look, W, H):
 BAR_W, BAR_STROKE, BAR_AMP, BAR_LAM, BAR_STEP = 560, 10, 6, 44, 2  # 1080-high design values
 BAR_GAP = 8  # M3: the free space between the wave and the track after it (the edges, not the centres)
 RING_PAD = 14  # the ring's line runs this far outside the cookie's edge
-RING_RAIL_DOWN = 36  # in the rail style the title and the pills move down this far to leave room for the ring round the card
+RING_RAIL_DOWN = 48  # in the rail style the title and the pills move down this far to leave room for the ring round the card
 RING_SHIFT = 18  # the row's name moves this far right to leave room for the ring (list and split)
 
 
-def bar_assets(look):
+def bar_assets(look, stroke=None):
     """The pictures of the indicator, bar or ring: a dot of the wave, a dot of the track (both are drawn from dots: the track is only the part after the wave) and
     the stop dot at the bar's end. All in the screen's pixels."""
     R, p = look.R, look.palette
     u = R.u
     hexc = look.core.mgscenes.hexc
-    s = u(BAR_STROKE)
+    s = stroke or u(BAR_STROKE)
     return {
         "dot": R.rrect(s, s, s // 2, hexc(p["primary"]) + (255,)),
         "tdot": R.rrect(s, s, s // 2, hexc(p["secondaryContainer"]) + (255,)),

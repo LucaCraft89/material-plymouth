@@ -329,6 +329,18 @@ class Indicator(unittest.TestCase):
         right = theme.point(g, (g["ra"] - g["rc"]) + g["rc"] * 3.14159265 / 2 + (g["rb"] - g["rc"]))
         self.assertAlmostEqual(right[0], g["rx"] + g["ra"], delta=0.01)  # the middle of the right side
 
+    def test_the_wave_follows_the_size_of_the_logo_and_never_touches_it(self):
+        _pl, big = self.geo("split", "ring")
+        _pl, small = self.geo("list", "ring")
+        self.assertGreater(big["amp"], small["amp"])
+        self.assertGreater(big["lam"], small["lam"])
+        self.assertGreater(big["stroke"], small["stroke"])
+        for g, name in ((big, "split"), (small, "list")):
+            self.assertGreaterEqual(g["pad"], g["amp"] + g["stroke"] / 2 + 4, f"{name}: the lowest point of the wave is clear of the logo")
+            dots = theme.indicator_dots(g, 0, g["L"], 1.0, 1.7)[0]
+            nearest = min(((x - g["rx"]) ** 2 + (y - g["ry"]) ** 2) ** 0.5 for x, y in dots)
+            self.assertGreater(nearest - g["stroke"] / 2, g["rc"] - g["pad"], f"{name}: the wave stays outside the logo")
+
     def test_the_dots_stay_in_budget(self):
         for style in ("split", "rail", "list"):
             _pl, g = self.geo(style, "ring")
