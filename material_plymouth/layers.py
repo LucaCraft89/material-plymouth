@@ -139,7 +139,7 @@ def row_geometry(look, W, H, x0=None):
     return {"x0": x0, "top": top, "row": rowh, "col": col}
 
 
-def row(look, W, H, x0=None):
+def row(look, W, H, x0=None, shift=0):
     """The selected row of list/split: {'row_cookie': square shape (rotates and morphs), 'row_glyph': upright glyph, 'row_pill': the name pill}, plus 'geometry'."""
     R, p, e = look.R, look.palette, look.entry
     u, L = R.u, R.LIST
@@ -148,11 +148,11 @@ def row(look, W, H, x0=None):
     hexc = look.core.mgscenes.hexc
     glyph = R.glyph(e["key"], u(L["shape_glyph"]), hexc(p["onPrimary"]) + (255,))
     ph = u(64)
-    pill = R._list_pill(R.list_label(e), e, p, True, col - rowh - u(14), ph)
+    pill = R._list_pill(R.list_label(e), e, p, True, col - rowh - u(14) - shift, ph)
     return {
         "row_cookie": (R.shape("cookie", rowh, p["primary"]), x0, top),
         "row_glyph": (glyph, round(x0 + rowh / 2 - glyph.width / 2), round(top + rowh / 2 - glyph.height / 2)),
-        "row_pill": (pill, x0 + rowh + u(14), top + (rowh - ph) // 2),
+        "row_pill": (pill, x0 + rowh + u(14) + shift, top + (rowh - ph) // 2),
         "geometry": g,
     }
 
@@ -199,17 +199,21 @@ def side_hero(look, W, H):
 
 # ---------------------------------------------------------------- the wavy bar, the password prompt and the messages
 BAR_W, BAR_STROKE, BAR_AMP, BAR_LAM, BAR_STEP = 560, 10, 6, 44, 2  # 1080-high design values
+BAR_GAP = 8  # M3: the free space between the wave and the track after it (the edges, not the centres)
+RING_PAD = 14  # the ring's line runs this far outside the cookie's edge
+RING_SHIFT = 18  # the row's name moves this far right to leave room for the ring (list and split)
 
 
 def bar_assets(look):
-    """The pictures of the wavy bar: a dot of the wave (the wave is drawn from them), the track and the stop dot. All in the screen's pixels."""
+    """The pictures of the indicator, bar or ring: a dot of the wave, a dot of the track (both are drawn from dots: the track is only the part after the wave) and
+    the stop dot at the bar's end. All in the screen's pixels."""
     R, p = look.R, look.palette
     u = R.u
     hexc = look.core.mgscenes.hexc
     s = u(BAR_STROKE)
     return {
         "dot": R.rrect(s, s, s // 2, hexc(p["primary"]) + (255,)),
-        "track": R.rrect(u(BAR_W), s, s // 2, hexc(p["secondaryContainer"]) + (255,)),
+        "tdot": R.rrect(s, s, s // 2, hexc(p["secondaryContainer"]) + (255,)),
         "stop": R.rrect(s, s, s // 2, hexc(p["primary"]) + (255,)),
     }
 

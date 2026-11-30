@@ -171,12 +171,12 @@ class Assets(Base):
         p, hx = L.palette, self.hexc
         bar, prompt, msgs = layers.bar_assets(L), layers.prompt_assets(L), layers.message_assets(L)
         self.assertEqual(dominant(bar["dot"]), hx(p["primary"]))
-        self.assertEqual(dominant(bar["track"]), hx(p["secondaryContainer"]))
+        self.assertEqual(dominant(bar["tdot"]), hx(p["secondaryContainer"]))
         self.assertEqual(dominant(prompt["pw_field"]), hx(p["surfaceContainerHigh"]))
         self.assertEqual(dominant(prompt["pw_dot"]), hx(p["onSurface"]))
-        self.assertEqual(bar["track"].size, (560, 10))
+        self.assertEqual(bar["tdot"].size, (10, 10))
         big = layers.bar_assets(self.look(height=2160))
-        self.assertEqual(big["track"].size, (1120, 20))
+        self.assertEqual(big["tdot"].size, (20, 20))
         for im in msgs.values():
             self.assertGreater(im.width, 100)
 

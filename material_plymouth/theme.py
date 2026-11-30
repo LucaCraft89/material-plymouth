@@ -51,7 +51,7 @@ def n(v):
     return repr(round(v, 4)) if isinstance(v, float) else str(int(v))
 
 
-def plan(look, W, H, motion="full", bar="indeterminate"):
+def plan(look, W, H, motion="full", bar="indeterminate", indicator="ring"):
     """The scene as data: static sprites, rotating sprites, the bar's place, the slot for messages. Returns a dict (pictures included) the writers use."""
     R, p = look.R, look.palette
     u = R.u
@@ -61,6 +61,8 @@ def plan(look, W, H, motion="full", bar="indeterminate"):
     cad = cadence(motion, H)
     static, rot, pics = [], [], {}  # static: (name, z); rot: dicts; pics: name -> (image, x, y)
     cx = W // 2
+    # The ring needs a logo to go round: the row's cookie (list, split) or the big cookie (rail, when it is on); otherwise the straight bar.
+    ring_ok = indicator == "ring" and (style != "rail" or bool(look.cookie))
 
     def put(name, layer, z, group=None):
         if layer is None or layer[0] is None:
@@ -108,7 +110,7 @@ def plan(look, W, H, motion="full", bar="indeterminate"):
         slot = (cx, u(701))
     else:
         x0 = None if style == "list" else R.split_x(W)
-        r = Ly.row(look, W, H, x0)
+        r = Ly.row(look, W, H, x0, shift=u(Ly.RING_SHIFT) if ring_ok else 0)
         g = r["geometry"]
         spin("row_cookie", r["row_cookie"], 0.5, 3, morph_color=p["primary"])
         put("row_glyph", r["row_glyph"], 4)
@@ -128,10 +130,75 @@ def plan(look, W, H, motion="full", bar="indeterminate"):
             put("side_title", sh["side_title"], 6)
             put("pills", Ly.list_pills(look, W, H, cx=round(W * 0.25), y=u(818), maxw=W * 0.42), 6, "pills")
             slot = (round(W * 0.25), u(818 + 29))
+    ring = None
+    anchor = pics.get("cookie" if style == "rail" else "row_cookie")
+    if ring_ok and anchor and anchor[0] is not None:
+        im, x, y = anchor
+        ring = (x + im.width / 2, y + im.height / 2, im.width / 2)
     return {
-        "style": style, "cad": cad, "static": static, "rot": rot, "pics": pics, "bar": (bx, by), "slot": slot,
+        "ring": ring, "style": style, "cad": cad, "static": static, "rot": rot, "pics": pics, "bar": (bx, by), "slot": slot,
         "bar_mode": bar, "motion": motion, "W": W, "H": H,
     }  # fmt: skip
+
+
+def geometry(look, pl):
+    """The indicator's numbers, shared by the script, the preview and the tests: the shape (bar or ring), the length of the line it runs along, the wave, the
+    gap, the dots. Lengths are along the line; a bar's line is as long as the bar less one stroke (the dots are positioned by their corner)."""
+    u = look.R.u
+    stroke, amp, lam, step = u(Ly.BAR_STROKE), u(Ly.BAR_AMP), u(Ly.BAR_LAM), u(Ly.BAR_STEP)
+    g = {"stroke": stroke, "step": step, "tstep": step * 2, "gap": u(Ly.BAR_GAP) + stroke, "ring": 0}  # the gap between centres: edges apart + one stroke
+    bx, by = pl["bar"]
+    if pl["ring"]:
+        cx, cy, half = pl["ring"]
+        rr = half + u(Ly.RING_PAD)
+        length = 2 * math.pi * rr
+        waves = max(1, round(length / lam))  # a whole number of waves: the wave closes on itself at 100 %
+        g.update(ring=1, rx=cx, ry=cy, rr=rr, L=length, lam=length / waves, amp=round(min(amp * 0.75, rr * 0.07), 2), bx=bx, by=by)
+    else:
+        g.update(rx=0, ry=0, rr=0, L=u(Ly.BAR_W) - stroke, lam=lam, amp=amp, bx=bx, by=by)
+    return g
+
+
+def ramp(frac):
+    """The wave's height as a share of its full height: flat at 0 and at 100 %, full from 8 % to 92 % (M3 Expressive)."""
+    return max(0.0, min(1.0, frac * 12.5)) * max(0.0, min(1.0, (1 - frac) * 12.5))
+
+
+def point(g, length, off=0.0):
+    """The centre of a dot at `length` along the line, pushed `off` to the side (the wave)."""
+    if g["ring"]:
+        th = -math.pi / 2 + length / g["rr"]
+        r = g["rr"] + off
+        return g["rx"] + r * math.cos(th), g["ry"] + r * math.sin(th)
+    return g["bx"] + g["stroke"] / 2 + length, g["by"] + g["stroke"] / 2 + off
+
+
+def indicator_dots(g, s0, length, amp_scale=1.0, phase=0.0):
+    """What the script draws, as centres: (the wave, the track, the stop dot or None). The wave runs from s0 for `length` (a ring wraps); the track is the rest
+    of the line leaving `gap` free on each side of the wave (a bar has the gap only where the wave ends: the track starts at 0 when the wave starts later),
+    so nothing is drawn under the wave. A bar ends with the stop dot while the track reaches it."""
+    L, ring = g["L"], g["ring"]
+    wave, track = [], []
+    for i in range(int(L / g["step"]) + 1):
+        pos = i * g["step"]
+        d = pos - s0
+        if ring and d < 0:
+            d += L
+        if 0 <= d <= length:
+            wave.append(point(g, pos, g["amp"] * amp_scale * math.sin(2 * math.pi * pos / g["lam"] - phase)))
+    for i in range(int(L / g["tstep"]) + 1):
+        pos = i * g["tstep"]
+        d = pos - s0
+        if ring:
+            if d < 0:
+                d += L
+            shown = length + g["gap"] <= d <= L - g["gap"]
+        else:
+            shown = pos < s0 - g["gap"] or pos > s0 + length + g["gap"]
+        if shown:
+            track.append(point(g, pos))
+    stop = None if ring or s0 + length + g["gap"] >= L else point(g, L)
+    return wave, track, stop
 
 
 def script(look, pl):
@@ -184,29 +251,59 @@ def script(look, pl):
     a(
         "if (ZS < 0.5) { for (i = 0; i < rot_n; i++) if (rot_deco[i]) rot_spr[i].SetOpacity(0); }   # a very small screen: no decoration, just the content"
     )
-    # ---- the wavy bar
-    BW, STROKE, AMP, LAM, STEP = u(Ly.BAR_W), u(Ly.BAR_STROKE), u(Ly.BAR_AMP), u(Ly.BAR_LAM), u(Ly.BAR_STEP)
-    ndot = BW // STEP
+    # ---- the indicator: a wavy bar or a wavy ring (M3 Expressive). The wave is dots; the track is dots too, only where the wave is not (a gap either side),
+    # so no track runs under the wave. Numbers from geometry(), the same ones the preview and the tests use.
+    g = geometry(look, pl)
+    BW, STROKE = u(Ly.BAR_W), g["stroke"]
+    ndot, ntr = int(g["L"] / g["step"]) + 1, int(g["L"] / g["tstep"]) + 1
     a(
-        f"BX = {n(bx)}; BY = {n(by)}; BW = {n(BW)}; STROKE = {n(STROKE)}; AMP = {n(AMP)}; LAM = {n(LAM)}; STEP = {n(STEP)}; NDOT = {ndot};"
+        f"BX = {n(bx)}; BY = {n(by)}; BW = {n(BW)}; STROKE = {n(STROKE)}; AMP = {n(g['amp'])}; LAM = {n(g['lam'])}; STEP = {n(g['step'])}; TSTEP = {n(g['tstep'])}; GAP = {n(g['gap'])};"
+    )
+    a(
+        f"RING = {g['ring']}; RX = {n(g['rx'])}; RY = {n(g['ry'])}; RR = {n(g['rr'])}; IL = {n(g['L'])}; NDOT = {ndot}; NTR = {ntr};"
     )
     a(f"PROGRESS = {1 if pl['bar_mode'] == 'progress' else 0}; shown = 0; target = 0; pw_on = 0;")
-    a('img_dot = load("dot.png");')
-    a('s_track = add("track.png", BX, BY, 5); s_stop = add("stop.png", BX + BW - STROKE, BY, 6);')
-    a("for (i = 0; i < NDOT; i++) { dots[i] = Sprite(img_dot); dots[i].SetZ(6); dots[i].SetOpacity(0); }")
-    a("""fun on_progress(duration, progress) { if (progress > target) target = progress; }
+    a('img_dot = load("dot.png"); img_tdot = load("tdot.png");')
+    a('s_stop = add("stop.png", BX + IL, BY, 7); s_stop.SetOpacity(0);')
+    a("""fun ind_pt(l, off) {
+  if (RING) { th = -Math.Pi / 2 + l / RR; rr = RR + off; ipx = RX + rr * Math.Cos(th); ipy = RY + rr * Math.Sin(th); }
+  else { ipx = BX + STROKE / 2 + l; ipy = BY + STROKE / 2 + off; }
+}
+for (i = 0; i < NDOT; i++) { dots[i] = Sprite(img_dot); dots[i].SetZ(6); dots[i].SetOpacity(0); }
+for (i = 0; i < NTR; i++) {
+  tdots[i] = Sprite(img_tdot); ind_pt(i * TSTEP, 0);
+  tdots[i].SetPosition(ox + ZS * (ipx - STROKE / 2), oy + ZS * (ipy - STROKE / 2), 5); tdots[i].SetOpacity(0); tvis[i] = 0;
+}
+stop_on = 0;
+fun on_progress(duration, progress) { if (progress > target) target = progress; }
 Plymouth.SetBootProgressFunction(on_progress);
+fun ind_draw(s0, len, amp, phase) {
+  for (i = 0; i < NDOT; i++) {
+    l = i * STEP; d = l - s0;
+    if (RING && d < 0) d = d + IL;
+    if (d >= 0 && d <= len) {
+      ind_pt(l, amp * Math.Sin(2 * Math.Pi * l / LAM - phase));
+      dots[i].SetPosition(ox + ZS * (ipx - STROKE / 2), oy + ZS * (ipy - STROKE / 2), 6); dots[i].SetOpacity(1);
+    } else dots[i].SetOpacity(0);
+  }
+  for (i = 0; i < NTR; i++) {
+    l = i * TSTEP; d = l - s0; vis = 0;
+    if (RING) { if (d < 0) d = d + IL; if (d >= len + GAP && d <= IL - GAP) vis = 1; }
+    else { if (l < s0 - GAP || l > s0 + len + GAP) vis = 1; }
+    if (tvis[i] != vis) { tvis[i] = vis; tdots[i].SetOpacity(vis); }
+  }
+  want = 0;
+  if (!RING && s0 + len + GAP < IL) want = 1;
+  if (stop_on != want) { stop_on = want; s_stop.SetOpacity(want); }
+}
 fun bar(t) {
   if (pw_on) return;
-  if (PROGRESS) { if (target > shown) shown = shown + (target - shown) * 0.08; s0 = 0; e0 = shown * BW; }
-  else if (BAR_EVERY == 0) { s0 = 0; e0 = 0.38 * BW; }
-  else { uu = (t % 2.4) / 2.4; s0 = Math.Max(0, uu * 1.38 - 0.38) * BW; e0 = Math.Min(1, uu * 1.38) * BW; }
-  phase = t * 2 * Math.Pi * 1.1;
-  for (i = 0; i < NDOT; i++) {
-    x = i * STEP;
-    if (x >= s0 && x <= e0) { dots[i].SetPosition(ox + ZS * (BX + x), oy + ZS * (BY + AMP * Math.Sin(2 * Math.Pi * x / LAM - phase)), 6); dots[i].SetOpacity(1); }
-    else dots[i].SetOpacity(0);
-  }
+  s0 = 0; fr = 0; amp = AMP;
+  if (PROGRESS) { if (target > shown) shown = shown + (target - shown) * 0.08; len = shown * IL; fr = shown; amp = AMP * Math.Min(1, fr * 12.5) * Math.Min(1, (1 - fr) * 12.5); }
+  else if (BAR_EVERY == 0) { len = 0.38 * IL; }
+  else if (RING) { uu = (t % 2.4) / 2.4; s0 = uu * IL; len = (0.18 + 0.42 * (0.5 + 0.5 * Math.Sin(uu * 2 * Math.Pi - 1.2))) * IL; }
+  else { uu = (t % 2.4) / 2.4; s0 = Math.Max(0, uu * 1.38 - 0.38) * IL; len = Math.Min(1, uu * 1.38) * IL - s0; }
+  ind_draw(s0, len, amp, t * 2 * Math.Pi * 1.1);
 }
 bar(0);""")
     # ---- refresh: the staggered animation
@@ -254,7 +351,7 @@ if (msg) {
         a("  s_pills.SetOpacity(0);")
     a("}")
     pw, ph = u(560), u(72)
-    fx, fy = bx + (BW - pw) // 2, by + STROKE // 2 - ph // 2
+    fx, fy = bx + (BW - pw) // 2, by + STROKE // 2 - ph // 2  # the prompt stays where the bar is, ring or not
     a(f"FX = {n(fx)}; FY = {n(fy)}; PWD = {u(20)}; PW_STEP = {u(30)}; PW_X0 = {u(36)};")
     a(
         's_pw_field = Sprite(load("pw_field.png")); s_pw_field.SetPosition(ox + FX * ZS, oy + FY * ZS, 9); s_pw_field.SetOpacity(0);'
@@ -268,8 +365,9 @@ if (msg) {
     pills_hide = "s_pills.SetOpacity(0); " if any(g == "pills" for _n, _z, g in pl["static"]) else ""
     pills_show = "if (!msg) s_pills.SetOpacity(1); " if pills_hide else ""
     a(f"""fun pw_show(prompt, bullets) {{
-  pw_on = 1; {pills_hide}s_track.SetOpacity(0); s_stop.SetOpacity(0);
+  pw_on = 1; {pills_hide}s_stop.SetOpacity(0); stop_on = 0;
   for (i = 0; i < NDOT; i++) dots[i].SetOpacity(0);
+  for (i = 0; i < NTR; i++) {{ tdots[i].SetOpacity(0); tvis[i] = 0; }}
   s_pw_field.SetOpacity(1); s_pw_label.SetOpacity(1);
   for (i = 0; i < 24; i++) {{
     if (i < bullets) {{ pwd[i].SetPosition(ox + (FX + PW_X0 + i * PW_STEP) * ZS, oy + (FY + ({ph} - PWD) / 2) * ZS, 10); pwd[i].SetOpacity(1); }}
@@ -277,7 +375,7 @@ if (msg) {
   }}
 }}
 fun pw_hide() {{
-  pw_on = 0; {pills_show}s_track.SetOpacity(1); s_stop.SetOpacity(1);
+  pw_on = 0; {pills_show}bar(frame / {FPS});
   s_pw_field.SetOpacity(0); s_pw_label.SetOpacity(0);
   for (i = 0; i < 24; i++) pwd[i].SetOpacity(0);
 }}
@@ -287,13 +385,13 @@ Plymouth.SetDisplayNormalFunction(pw_hide);""")
     return "\n".join(s) + "\n"
 
 
-def build(look, W, H, out, motion="full", bar="indeterminate", install_dir=None):
+def build(look, W, H, out, motion="full", bar="indeterminate", install_dir=None, indicator="ring"):
     """Write the theme into `out` (emptied first). Returns {'files': {name: bytes}, 'style': ..., 'size': total bytes}."""
     out = Path(out)
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
-    pl = plan(look, W, H, motion, bar)
+    pl = plan(look, W, H, motion, bar, indicator)
     pics = dict(pl["pics"])
     for k, im in {**Ly.bar_assets(look), **Ly.prompt_assets(look), **Ly.message_assets(look)}.items():
         pics[k] = (im, 0, 0)
@@ -309,13 +407,13 @@ def build(look, W, H, out, motion="full", bar="indeterminate", install_dir=None)
     return {"files": files, "style": pl["style"], "size": sum(files.values()), "plan": pl}
 
 
-def preview(look, W, H, screen="boot", motion="full", bar="indeterminate"):
+def preview(look, W, H, screen="boot", motion="full", bar="indeterminate", indicator="ring", progress=None, t=0.0, with_indicator=True):
     """A still of what the theme shows at rest, as a PIL RGB image: `boot` (the scene and the bar), `password` (the disk-password prompt with seven dots) or
     `shutdown` (the shutdown message). It is the real layers at the real positions, and every number that is not in a layer (the bar's geometry, the prompt's
     place, the message slot) is read from the script that build() writes, so the preview cannot drift from the theme. Used by the GUI."""
     if screen not in ("boot", "password", "shutdown"):
         raise ValueError(f"unknown screen {screen!r}")
-    pl = plan(look, W, H, motion, bar)
+    pl = plan(look, W, H, motion, bar, indicator)
     text = script(look, pl)
 
     def consts(*names):
@@ -338,17 +436,19 @@ def preview(look, W, H, screen="boot", motion="full", bar="indeterminate"):
         im, x, y = pl["pics"][r["name"]]
         items.append((r["z"], im, x, y))
     bars, prompts, msgs = Ly.bar_assets(look), Ly.prompt_assets(look), Ly.message_assets(look)
-    if screen != "password":
-        bx, by = pl["bar"]
-        k = consts("BW", "STROKE", "AMP", "LAM", "STEP")
-        items.append((5, bars["track"], bx, by))
-        items.append((6, bars["stop"], bx + int(k["BW"] - k["STROKE"]), by))
-        end = (0.45 if bar == "progress" else 0.38) * k["BW"]
-        x = 0.0
-        while x <= end:  # the wave, one dot per STEP pixels, as the script places them
-            dy = k["AMP"] * math.sin(2 * math.pi * x / k["LAM"])
-            items.append((6, bars["dot"], bx + int(x), by + int(dy)))
-            x += k["STEP"]
+    if screen != "password" and with_indicator:
+        g = geometry(look, pl)
+        half = g["stroke"] / 2
+        if progress is not None:  # a frame of the fill: the share of the boot done
+            wave, track, stop = indicator_dots(g, 0, progress * g["L"], ramp(progress), t * 2 * math.pi * 1.1)
+        else:  # at rest, as a still: the wave the script starts with
+            wave, track, stop = indicator_dots(g, 0, (0.45 if bar == "progress" else 0.38) * g["L"], 1.0, t * 2 * math.pi * 1.1)
+        for (x, y) in track:
+            items.append((5, bars["tdot"], int(x - half), int(y - half)))
+        for (x, y) in wave:
+            items.append((6, bars["dot"], int(x - half), int(y - half)))
+        if stop:
+            items.append((7, bars["stop"], int(stop[0] - half), int(stop[1] - half)))
     if screen == "password":
         k = consts("FX", "FY", "PWD", "PW_STEP", "PW_X0")
         fx, fy = int(k["FX"]), int(k["FY"])

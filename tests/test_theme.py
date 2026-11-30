@@ -170,7 +170,7 @@ class Options(Base):
     def test_the_prompt_and_the_messages_are_always_there(self):
         for style in ("rail", "list", "split"):
             r = self.build(style)
-            for n in ("pw_field", "pw_dot", "pw_label", "msg_shutdown", "msg_updates", "dot", "track", "stop"):
+            for n in ("pw_field", "pw_dot", "pw_label", "msg_shutdown", "msg_updates", "dot", "tdot", "stop"):
                 self.assertTrue((r["dir"] / f"{n}.png").is_file(), f"{style}: {n}")
             for fn in ("SetDisplayPasswordFunction", "SetDisplayNormalFunction", "SetBootProgressFunction", "GetMode"):
                 self.assertIn(fn, r["script"])
@@ -235,3 +235,79 @@ class Preview(unittest.TestCase):
     def test_an_unknown_screen_is_an_error(self):
         with self.assertRaises(ValueError):
             theme.preview(self.look(), 1280, 720, "nope")
+
+
+class Indicator(unittest.TestCase):
+    """The wavy indicator's shape (M3 Expressive): the track is only the rest of the line, with a gap either side of the wave, a bar ends with a stop dot, the wave is
+    flat at 0 and at 100 %, a ring closes on itself; and the choice between the ring and the bar."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.c = support.core()
+
+    def look(self, **conf):
+        from material_plymouth import adapter
+
+        c = dict(self.c.mgrub.CONF_DEFAULTS, **conf)
+        return adapter.look(c, dict(self.c.mgoverrides.DEFAULTS), adapter.parse_os_release(support.FEDORA), height=1080)
+
+    def geo(self, style="split", indicator="ring", **conf):
+        look = self.look(STYLE=style, **conf)
+        pl = theme.plan(look, 1920, 1080, "full", "progress", indicator)
+        return pl, theme.geometry(look, pl)
+
+    def test_nothing_is_under_the_wave(self):
+        for style, ind in (("split", "ring"), ("rail", "ring"), ("split", "bar")):
+            _pl, g = self.geo(style, ind)
+            for frac in (0.2, 0.5, 0.9):
+                wave, track, _stop = theme.indicator_dots(g, 0, frac * g["L"], 1.0, 0.3)
+                for t in track:
+                    for w in wave:
+                        d = ((t[0] - w[0]) ** 2 + (t[1] - w[1]) ** 2) ** 0.5
+                        self.assertGreater(d, g["stroke"] * 1.2, f"{style} {ind} {frac}: a track dot touches the wave")
+
+    def test_a_bar_has_a_stop_dot_until_the_wave_reaches_it_and_a_ring_has_none(self):
+        _pl, g = self.geo("split", "bar")
+        self.assertIsNotNone(theme.indicator_dots(g, 0, 0.3 * g["L"])[2])
+        self.assertIsNone(theme.indicator_dots(g, 0, g["L"])[2])
+        _pl, r = self.geo("split", "ring")
+        self.assertIsNone(theme.indicator_dots(r, 0, 0.3 * r["L"])[2])
+
+    def test_the_wave_is_flat_at_both_ends(self):
+        self.assertEqual(theme.ramp(0), 0)
+        self.assertEqual(theme.ramp(1), 0)
+        self.assertEqual(theme.ramp(0.5), 1)
+        self.assertLess(theme.ramp(0.02), 0.5)
+
+    def test_a_full_ring_has_no_track_and_the_wave_closes(self):
+        _pl, g = self.geo("split", "ring")
+        wave, track, _ = theme.indicator_dots(g, 0, g["L"], 0.0, 0.0)  # flat, as at 100 %
+        self.assertEqual(track, [])
+        r = [((x - g["rx"]) ** 2 + (y - g["ry"]) ** 2) ** 0.5 for x, y in wave]
+        self.assertAlmostEqual(min(r), g["rr"], delta=0.01)
+        self.assertAlmostEqual(max(r), g["rr"], delta=0.01)
+        self.assertAlmostEqual(g["L"] / g["lam"], round(g["L"] / g["lam"]), places=6)  # a whole number of waves
+
+    def test_where_the_ring_goes(self):
+        pl, g = self.geo("split", "ring")
+        self.assertTrue(g["ring"])
+        im, x, y = pl["pics"]["row_cookie"]
+        self.assertAlmostEqual(g["rx"], x + im.width / 2)  # round the row's cookie
+        pl, g = self.geo("rail", "ring")
+        im, x, y = pl["pics"]["cookie"]
+        self.assertAlmostEqual(g["ry"], y + im.height / 2)  # round the big cookie
+        pl, g = self.geo("rail", "ring", COOKIE="off")
+        self.assertFalse(g["ring"], "no logo to go round: the bar")
+        pl, g = self.geo("split", "bar")
+        self.assertFalse(g["ring"])
+
+    def test_the_choice_reaches_the_script(self):
+        look = self.look(STYLE="split")
+        for ind, want in (("ring", "RING = 1"), ("bar", "RING = 0")):
+            self.assertIn(want, theme.script(look, theme.plan(look, 1920, 1080, "full", "progress", ind)))
+
+    def test_the_row_makes_room_for_the_ring(self):
+        look = self.look(STYLE="split")
+        ring = theme.plan(look, 1920, 1080, "full", "progress", "ring")["pics"]["row_pill"][1]
+        bar = theme.plan(look, 1920, 1080, "full", "progress", "bar")["pics"]["row_pill"][1]
+        self.assertGreater(ring, bar)
