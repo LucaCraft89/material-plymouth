@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/LucaCraft89/material-plymouth/actions/workflows/ci.yml/badge.svg)](https://github.com/LucaCraft89/material-plymouth/actions/workflows/ci.yml)
 
-A Material 3 Expressive Plymouth boot splash that continues the [Material GRUB](https://github.com/LucaCraft89/material-grub) theme: the same style, colours, per-distro customisation and animated shapes, with the wavy progress bar, managed from the shared Material Boot settings and the editor (`material-boot ui`).
+A Material 3 Expressive Plymouth boot splash that continues the [Material GRUB](https://github.com/LucaCraft89/material-grub) theme: the same style, colours, per-distro customisation and animated shapes, with the wavy progress ring or bar (`PLYMOUTH_INDICATOR=ring|bar`), managed from the shared Material Boot settings and the editor (`material-boot ui`).
 
 **Status: version 1.2.0 (see [docs/releases/1.2.0.md](docs/releases/1.2.0.md)); [1.0.0](https://github.com/LucaCraft89/material-plymouth/releases/tag/v1.0.0) was the first release** together with [material-boot-core](https://github.com/LucaCraft89/material-boot-core) and [material-grub](https://github.com/LucaCraft89/material-grub). Not tested on a real machine yet (see below). The plan and its decisions are in [material-grub/docs/plans/plymouth.md](https://github.com/LucaCraft89/material-grub/blob/release/0.8.0/docs/plans/plymouth.md).
 
