@@ -503,13 +503,34 @@ def build(look, W, H, out, motion="full", bar="indeterminate", install_dir=None,
     return {"files": files, "style": pl["style"], "size": sum(files.values()), "plan": pl}
 
 
-def preview(look, W, H, screen="boot", motion="full", bar="indeterminate", indicator="ring", progress=None, t=0.0, with_indicator=True):
+def indicator_spec(look, pl):
+    """Everything a browser needs to draw the indicator over a still made without it: the geometry numbers (as the script has them), the two colours, the
+    behaviour and the timing the script uses. JSON-safe. The editor draws the moving indicator from this, so it follows the script's numbers."""
+    g = geometry(look, pl)
+    hexc = look.core.mgscenes.hexc
+    spec = {k: (round(v, 4) if isinstance(v, float) else v) for k, v in g.items()}
+    spec.update(
+        mode=pl["bar_mode"],
+        every=pl["cad"]["bar"],  # 0: the wave stays still in place (motion off); else it travels
+        wave="#%02x%02x%02x" % tuple(hexc(look.palette["primary"])),
+        track="#%02x%02x%02x" % tuple(hexc(look.palette["secondaryContainer"])),
+        W=pl["W"],
+        H=pl["H"],
+        speed=1.1,  # turns of the wave's phase per second
+        period=2.4,  # seconds of one endless sweep
+    )
+    return spec
+
+
+def preview(look, W, H, screen="boot", motion="full", bar="indeterminate", indicator="ring", progress=None, t=0.0, with_indicator=True, spec_out=None):
     """A still of what the theme shows at rest, as a PIL RGB image: `boot` (the scene and the bar), `password` (the disk-password prompt with seven dots) or
     `shutdown` (the shutdown message). It is the real layers at the real positions, and every number that is not in a layer (the bar's geometry, the prompt's
     place, the message slot) is read from the script that build() writes, so the preview cannot drift from the theme. Used by the GUI."""
     if screen not in ("boot", "password", "shutdown"):
         raise ValueError(f"unknown screen {screen!r}")
     pl = plan(look, W, H, motion, bar, indicator)
+    if spec_out is not None:
+        spec_out.update(indicator_spec(look, pl))
     text = script(look, pl)
 
     def consts(*names):

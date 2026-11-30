@@ -141,6 +141,26 @@ class Command(unittest.TestCase):
             self.assertEqual(rc, 0, text)
             self.assertEqual(Image.open(out).size, (640, 360), screen)
 
+    def test_preview_without_the_indicator_and_its_numbers_for_a_viewer(self):
+        from PIL import Image, ImageChops
+
+        a, b, js = self.root / "a.png", self.root / "b.png", self.root / "g.json"
+        base = ("--size", "640x360", "--root", str(self.root), "--indicator", "ring")
+        self.assertEqual(self.mg("plymouth", "preview", "boot", str(a), *base)[0], 0)
+        rc, text = self.mg("plymouth", "preview", "boot", str(b), "--no-indicator", "--geometry", str(js), *base)
+        self.assertEqual(rc, 0, text)
+        self.assertIsNotNone(ImageChops.difference(Image.open(a), Image.open(b)).getbbox(), "the indicator is left out of the still")
+        spec = json.loads(js.read_text())
+        for k in ("L", "lam", "amp", "stroke", "gap", "step", "ring", "rx", "ry", "ra", "rb", "rc", "wave", "track", "mode", "period"):
+            self.assertIn(k, spec)
+        self.assertEqual((spec["W"], spec["H"]), (640, 360))
+        self.assertEqual(spec["ring"], 1)
+        # the still without the indicator differs from the one with it only inside the ring's box
+        x0, x1 = spec["rx"] - spec["ra"] - spec["stroke"] - spec["amp"], spec["rx"] + spec["ra"] + spec["stroke"] + spec["amp"]
+        y0, y1 = spec["ry"] - spec["rb"] - spec["stroke"] - spec["amp"], spec["ry"] + spec["rb"] + spec["stroke"] + spec["amp"]
+        box = ImageChops.difference(Image.open(a), Image.open(b)).getbbox()
+        self.assertTrue(box[0] >= x0 - 2 and box[2] <= x1 + 2 and box[1] >= y0 - 2 and box[3] <= y1 + 2, (box, (x0, y0, x1, y1)))
+
     def test_status(self):
         rc, out = self.mg("plymouth", "status", "--json", "--root", str(self.root))
         self.assertEqual(rc, 0, out)

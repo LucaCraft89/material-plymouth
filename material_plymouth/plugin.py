@@ -3,7 +3,7 @@
     apply [--yes] [--dry-run] [--if-changed] [--no-cmdline]   render the theme, install it, make it the default, rebuild the initramfs (undone on any failure)
     remove [--yes] [--dry-run]                                 take it all out again
     status [--json]                                            what is installed
-    preview SCREEN FILE.png [--style S] [--motion M] [--bar B] [--indicator ring|bar] [--size WxH]  a still of the boot, password or shutdown screen (nothing is installed)
+    preview SCREEN FILE.png [--no-indicator] [--geometry FILE.json] [--style S] [--motion M] [--bar B] [--indicator ring|bar] [--size WxH]  a still of the boot, password or shutdown screen (nothing is installed)
     build DIR [--style S] [--motion M] [--bar B] [--indicator ring|bar] [--size WxH]  render the theme into DIR only (to look at it; nothing is installed)
 
 Settings come from /etc/material-grub.conf and overrides.json, shared with the GRUB theme. `--root DIR` works on a staged tree (tests, packaging).
@@ -59,6 +59,8 @@ def _parser():
     pv.add_argument("--bar", choices=("indeterminate", "progress"))
     pv.add_argument("--indicator", choices=("ring", "bar"))
     pv.add_argument("--size", help="WxH of the picture (default: the display's)")
+    pv.add_argument("--no-indicator", action="store_true", help="draw the scene without the loading indicator (a viewer draws it moving)")
+    pv.add_argument("--geometry", metavar="FILE", help="write the indicator's numbers (JSON) to FILE: what a viewer needs to draw it")
     pv.add_argument("--root", default="", help=argparse.SUPPRESS)
     for x in (a, r, s):
         x.add_argument("--root", default="", help=argparse.SUPPRESS)
@@ -152,6 +154,7 @@ def main(argv, core):
             conf["STYLE"] = args.style
         size = tuple(int(v) for v in args.size.lower().split("x")) if args.size else apply.detect_resolution(system)
         look = adapter.look(conf, overrides, osrel, height=size[1])
+        spec = {}
         im = theme.preview(
             look,
             size[0],
@@ -160,8 +163,12 @@ def main(argv, core):
             motion=args.motion or conf["PLYMOUTH_MOTION"],
             bar=args.bar or conf["PLYMOUTH_BAR"],
             indicator=args.indicator or conf["PLYMOUTH_INDICATOR"],
+            with_indicator=not args.no_indicator,
+            spec_out=spec,
         )
         im.save(args.file)
+        if args.geometry:
+            Path(args.geometry).write_text(json.dumps(spec))
         say(f"{args.screen} preview for {look.title} ({size[0]}x{size[1]}) written to {args.file}")
         return 0
     if os.geteuid() != 0 and not root and not getattr(args, "dry_run", False):
