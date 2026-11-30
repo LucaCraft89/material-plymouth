@@ -12,6 +12,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import support  # noqa: E402
 from support import ARCH, FEDORA  # noqa: E402
 
+from PIL import Image  # noqa: E402
+
 from material_plymouth import adapter, theme  # noqa: E402
 
 KNOWN_API = {
@@ -43,11 +45,11 @@ class Base(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def build(self, style="rail", motion="full", bar="indeterminate", osrel=FEDORA, conf=None, ov=None, W=1920, H=1080):
+    def build(self, style="rail", motion="full", bar="indeterminate", osrel=FEDORA, conf=None, ov=None, W=1920, H=1080, indicator="ring"):
         conf = dict(conf or self.conf, STYLE=style)
         look = adapter.look(conf, ov or self.ov, adapter.parse_os_release(osrel), height=H, c=self.c)
-        out = Path(self.tmp.name) / f"{style}-{motion}-{bar}-{W}x{H}-{abs(hash(str(ov)))}"
-        r = theme.build(look, W, H, out, motion=motion, bar=bar)
+        out = Path(self.tmp.name) / f"{style}-{motion}-{bar}-{indicator}-{W}x{H}-{abs(hash(str(ov)))}"
+        r = theme.build(look, W, H, out, motion=motion, bar=bar, indicator=indicator)
         r["dir"], r["look"] = out, look
         r["script"] = (out / "material.script").read_text()
         return r
@@ -133,10 +135,31 @@ class Cadence(Base):
         self.assertGreaterEqual(rate, n, "each turning shape gets its own frame in the cycle")
 
     def test_a_morph_only_in_the_list_styles_and_only_at_full(self):
-        self.assertNotIn("_m0.png", self.build("rail", "full")["script"])
-        self.assertIn("row_cookie_m0.png", self.build("list", "full")["script"])
-        self.assertIn("side_cookie_m0.png", self.build("split", "full")["script"])
-        self.assertNotIn("_m0.png", self.build("list", "calm")["script"])
+        self.assertNotIn("_m0.png", self.build("rail", "full", indicator="bar")["script"])
+        self.assertIn("row_cookie_m0.png", self.build("list", "full", indicator="bar")["script"])
+        self.assertIn("side_cookie_m0.png", self.build("split", "full", indicator="bar")["script"])
+        self.assertNotIn("_m0.png", self.build("list", "calm", indicator="bar")["script"])
+
+    def test_the_cookie_with_the_ring_is_a_still_disc_and_the_others_keep_their_shape(self):
+        """The ring is the outline of the cookie it goes round: that one is a plain disc (nothing to turn or morph). A cookie with no ring keeps its shape."""
+
+        def fill(r, name):
+            """The share of the square the picture covers: a disc covers pi/4 (0.785), a scalloped cookie less."""
+            a = Image.open(r["dir"] / f"{name}.png").convert("RGBA").getchannel("A")
+            return sum(1 for v in a.getdata() if v > 128) / (a.width * a.height)
+
+        r = self.build("split", "full", indicator="ring")
+        self.assertIn("side_cookie.png", r["script"])
+        self.assertGreater(fill(r, "side_cookie"), 0.78)
+        self.assertLess(fill(r, "row_cookie"), 0.78)  # not ringed: still a cookie
+        self.assertLess(fill(self.build("split", "full", indicator="bar"), "side_cookie"), 0.78)
+        self.assertNotIn("side_cookie_m0.png", r["script"], "the disc does not morph")
+        self.assertIn("row_cookie_m0.png", r["script"], "the row's cookie has no ring: it still morphs")
+        self.assertTrue(r["plan"]["ring"][4] == r["plan"]["ring"][2], "the ring goes round a circle")
+        lst = self.build("list", "full", indicator="ring")
+        self.assertNotIn("row_cookie_m0.png", lst["script"])
+        rail = self.build("rail", "full", indicator="ring")
+        self.assertLess(fill(rail, "cookie"), 0.78)  # the corner cookie has no ring: still a cookie
 
 
 class Options(Base):
@@ -280,24 +303,49 @@ class Indicator(unittest.TestCase):
         self.assertLess(theme.ramp(0.02), 0.5)
 
     def test_a_full_ring_has_no_track_and_the_wave_closes(self):
-        _pl, g = self.geo("split", "ring")
-        wave, track, _ = theme.indicator_dots(g, 0, g["L"], 0.0, 0.0)  # flat, as at 100 %
-        self.assertEqual(track, [])
-        r = [((x - g["rx"]) ** 2 + (y - g["ry"]) ** 2) ** 0.5 for x, y in wave]
-        self.assertAlmostEqual(min(r), g["rr"], delta=0.01)
-        self.assertAlmostEqual(max(r), g["rr"], delta=0.01)
-        self.assertAlmostEqual(g["L"] / g["lam"], round(g["L"] / g["lam"]), places=6)  # a whole number of waves
+        for style in ("split", "rail"):
+            _pl, g = self.geo(style, "ring")
+            wave, track, _ = theme.indicator_dots(g, 0, g["L"], 0.0, 0.0)  # flat, as at 100 %
+            self.assertEqual(track, [])
+            flat = theme.indicator_dots(g, 0, g["L"], 1.0, 0.0)[0]
+            self.assertAlmostEqual(g["L"] / g["lam"], round(g["L"] / g["lam"]), places=6)  # a whole number of waves
+            # the line is closed and continuous: no jump between neighbouring dots, and the last comes back to the first
+            pts = wave + wave[:1]
+            for a, b in zip(pts, pts[1:]):
+                self.assertLess(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5, g["stroke"], f"{style}: a gap in the line")
+            self.assertEqual(len(flat), len(wave))
+
+    def test_the_ring_is_a_rounded_rectangle_round_the_big_logo(self):
+        _pl, g = self.geo("split", "ring")  # a cookie: a circle
+        self.assertAlmostEqual(g["ra"], g["rc"])
+        wave = theme.indicator_dots(g, 0, g["L"], 0.0, 0.0)[0]
+        for x, y in wave:
+            self.assertAlmostEqual(((x - g["rx"]) ** 2 + (y - g["ry"]) ** 2) ** 0.5, g["rc"], delta=0.01)
+        _pl, g = self.geo("rail", "ring")  # the card: wider than tall, the ends round
+        self.assertGreater(g["ra"], g["rb"])
+        top = theme.point(g, 0.0)
+        self.assertAlmostEqual(top[0], g["rx"])
+        self.assertAlmostEqual(top[1], g["ry"] - g["rb"])  # it starts at the top centre
+        right = theme.point(g, (g["ra"] - g["rc"]) + g["rc"] * 3.14159265 / 2 + (g["rb"] - g["rc"]))
+        self.assertAlmostEqual(right[0], g["rx"] + g["ra"], delta=0.01)  # the middle of the right side
+
+    def test_the_dots_stay_in_budget(self):
+        for style in ("split", "rail", "list"):
+            _pl, g = self.geo(style, "ring")
+            self.assertLessEqual(g["L"] / g["step"], 460, style)  # the script updates these every other frame
 
     def test_where_the_ring_goes(self):
         pl, g = self.geo("split", "ring")
         self.assertTrue(g["ring"])
-        im, x, y = pl["pics"]["row_cookie"]
-        self.assertAlmostEqual(g["rx"], x + im.width / 2)  # round the row's cookie
+        im, x, y = pl["pics"]["side_cookie"]
+        self.assertAlmostEqual(g["rx"], x + im.width / 2)  # round the big hero cookie, not the row's
+        self.assertGreater(g["rc"], 150)
         pl, g = self.geo("rail", "ring")
-        im, x, y = pl["pics"]["cookie"]
-        self.assertAlmostEqual(g["ry"], y + im.height / 2)  # round the big cookie
-        pl, g = self.geo("rail", "ring", COOKIE="off")
-        self.assertFalse(g["ring"], "no logo to go round: the bar")
+        im, x, y = pl["pics"]["card"]
+        self.assertAlmostEqual(g["ry"], y + im.height / 2)  # round the hero card
+        pl, g = self.geo("list", "ring")
+        im, x, y = pl["pics"]["row_cookie"]
+        self.assertAlmostEqual(g["rx"], x + im.width / 2)  # list has only the row's cookie
         pl, g = self.geo("split", "bar")
         self.assertFalse(g["ring"])
 
@@ -306,8 +354,8 @@ class Indicator(unittest.TestCase):
         for ind, want in (("ring", "RING = 1"), ("bar", "RING = 0")):
             self.assertIn(want, theme.script(look, theme.plan(look, 1920, 1080, "full", "progress", ind)))
 
-    def test_the_row_makes_room_for_the_ring(self):
-        look = self.look(STYLE="split")
+    def test_the_list_row_makes_room_for_the_ring(self):
+        look = self.look(STYLE="list")
         ring = theme.plan(look, 1920, 1080, "full", "progress", "ring")["pics"]["row_pill"][1]
         bar = theme.plan(look, 1920, 1080, "full", "progress", "bar")["pics"]["row_pill"][1]
         self.assertGreater(ring, bar)

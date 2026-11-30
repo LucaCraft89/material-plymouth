@@ -51,7 +51,24 @@ def n(v):
     return repr(round(v, 4)) if isinstance(v, float) else str(int(v))
 
 
+def circle(size, color, hexc):
+    """A plain disc, 3x supersampled: what a cookie becomes when the ring round it gives the outline."""
+    from PIL import ImageDraw
+
+    m = Image.new("L", (size * 3, size * 3), 0)
+    ImageDraw.Draw(m).ellipse([0, 0, size * 3 - 1, size * 3 - 1], fill=255)
+    im = Image.new("RGBA", (size, size), tuple(hexc(color)) + (255,))
+    im.putalpha(m.resize((size, size), Image.LANCZOS))
+    return im
+
+
 def plan(look, W, H, motion="full", bar="indeterminate", indicator="ring"):
+    """With the ring, the cookie the ring goes round (the hero's in split, the row's in list) is a plain disc: the wavy ring is the outline, which is cleaner than
+    two wavy shapes one inside the other. Only that one: a cookie with no ring (the corner one, the row's in split) keeps its shape. A disc does not turn or morph."""
+    return _plan(look, W, H, motion, bar, indicator)
+
+
+def _plan(look, W, H, motion, bar, indicator):
     """The scene as data: static sprites, rotating sprites, the bar's place, the slot for messages. Returns a dict (pictures included) the writers use."""
     R, p = look.R, look.palette
     u = R.u
@@ -61,8 +78,7 @@ def plan(look, W, H, motion="full", bar="indeterminate", indicator="ring"):
     cad = cadence(motion, H)
     static, rot, pics = [], [], {}  # static: (name, z); rot: dicts; pics: name -> (image, x, y)
     cx = W // 2
-    # The ring needs a logo to go round: the row's cookie (list, split) or the big cookie (rail, when it is on); otherwise the straight bar.
-    ring_ok = indicator == "ring" and (style != "rail" or bool(look.cookie))
+    ring_ok = indicator == "ring"
 
     def put(name, layer, z, group=None):
         if layer is None or layer[0] is None:
@@ -98,21 +114,45 @@ def plan(look, W, H, motion="full", bar="indeterminate", indicator="ring"):
         spin(
             name, Ly.background(look, W, H)[name], speed, 1, tuple(v * R.S if i < 2 else v for i, v in enumerate(drift))
         )
+    # the cookie the ring goes round: a disc, a still sprite (a cookie that is not ringed turns and morphs as before)
+    disc = {"split": "side_cookie", "list": "row_cookie"}.get(style) if ring_ok else None
+
+    def cookie_sprite(name, layer, speed, z, morph_color=None):
+        if name == disc:
+            put(name, layer, z)
+        else:
+            spin(name, layer, speed, z, morph_color=morph_color)
+
+    def discs(fn, *args, **kw):
+        """Run a layer builder with the cookie drawn as a disc."""
+        hexc = look.core.mgscenes.hexc
+        shape = R.shape
+        R.shape = lambda name, size, color: circle(size, color, hexc) if name == "cookie" else shape(name, size, color)
+        try:
+            return fn(*args, **kw)
+        finally:
+            R.shape = shape
+
     if look.cookie:
-        spin("cookie", Ly.cookie(look, W, H), 0.5, 7)
+        cookie_sprite("cookie", Ly.cookie(look, W, H), 0.5, 7)
         put("logo", Ly.logo(look, W, H), 8)
 
     if style == "rail":
         put("card", Ly.card(look, W, H), 5)
-        put("title", Ly.title(look, W, H), 6)
-        put("pills", Ly.pills(look, W, H), 6, "pills")
+        dy = u(Ly.RING_RAIL_DOWN) if ring_ok else 0  # the ring round the card needs room: the title and the pills go down
+
+        def down(layer):
+            return (layer[0], layer[1], layer[2] + dy) if layer and layer[0] is not None else layer
+
+        put("title", down(Ly.title(look, W, H)), 6)
+        put("pills", down(Ly.pills(look, W, H)), 6, "pills")
         bx, by = cx - u(Ly.BAR_W) // 2, u(755)
         slot = (cx, u(701))
     else:
         x0 = None if style == "list" else R.split_x(W)
-        r = Ly.row(look, W, H, x0, shift=u(Ly.RING_SHIFT) if ring_ok else 0)
+        r = (discs if disc == "row_cookie" else (lambda f, *a, **k: f(*a, **k)))(Ly.row, look, W, H, x0, shift=u(Ly.RING_SHIFT) if ring_ok and style == "list" else 0)
         g = r["geometry"]
-        spin("row_cookie", r["row_cookie"], 0.5, 3, morph_color=p["primary"])
+        cookie_sprite("row_cookie", r["row_cookie"], 0.5, 3, morph_color=p["primary"])
         put("row_glyph", r["row_glyph"], 4)
         put("row_pill", r["row_pill"], 4)
         mid = g["x0"] + g["col"] // 2
@@ -121,20 +161,24 @@ def plan(look, W, H, motion="full", bar="indeterminate", indicator="ring"):
             put("pills", Ly.list_pills(look, W, H, y=u(846), h=u(46)), 6, "pills")
             slot = (cx, u(846 + 23))
         else:
-            sh = Ly.side_hero(look, W, H)
+            sh = discs(Ly.side_hero, look, W, H) if disc == "side_cookie" else Ly.side_hero(look, W, H)
             if "side_cookie" in sh:
-                spin("side_cookie", sh["side_cookie"], 0.2, 3, morph_color=p["primaryContainer"])
+                cookie_sprite("side_cookie", sh["side_cookie"], 0.2, 3, morph_color=p["primaryContainer"])
                 put("side_glyph", sh["side_glyph"], 4)
             else:
                 put("side_card", sh["side_card"], 4)
             put("side_title", sh["side_title"], 6)
             put("pills", Ly.list_pills(look, W, H, cx=round(W * 0.25), y=u(818), maxw=W * 0.42), 6, "pills")
             slot = (round(W * 0.25), u(818 + 29))
+    # What the ring goes round: the big distro logo (split: the hero cookie, or its card for a logo of your own; rail: the hero card), in list the row's
+    # cookie (there is no bigger one). (centre x, centre y, half width, half height, corner radius): a cookie is a circle, a card a rounded rectangle.
     ring = None
-    anchor = pics.get("cookie" if style == "rail" else "row_cookie")
-    if ring_ok and anchor and anchor[0] is not None:
-        im, x, y = anchor
-        ring = (x + im.width / 2, y + im.height / 2, im.width / 2)
+    if ring_ok:
+        name = {"split": "side_cookie" if "side_cookie" in pics else "side_card", "rail": "card"}.get(style, "row_cookie")
+        im, x, y = pics[name]
+        hw, hh = im.width / 2, im.height / 2
+        radius = hw if name in ("side_cookie", "row_cookie") else (u(64) if name == "side_card" else min(hw, hh))
+        ring = (x + hw, y + hh, hw, hh, radius)
     return {
         "ring": ring, "style": style, "cad": cad, "static": static, "rot": rot, "pics": pics, "bar": (bx, by), "slot": slot,
         "bar_mode": bar, "motion": motion, "W": W, "H": H,
@@ -143,19 +187,24 @@ def plan(look, W, H, motion="full", bar="indeterminate", indicator="ring"):
 
 def geometry(look, pl):
     """The indicator's numbers, shared by the script, the preview and the tests: the shape (bar or ring), the length of the line it runs along, the wave, the
-    gap, the dots. Lengths are along the line; a bar's line is as long as the bar less one stroke (the dots are positioned by their corner)."""
+    gap, the dots. Lengths are along the line; a bar's line is as long as the bar less one stroke (the dots are positioned by their corner). The ring's line is a
+    rounded rectangle (a circle when the radius is half the sides) a little outside the logo, run clockwise from the top centre."""
     u = look.R.u
     stroke, amp, lam, step = u(Ly.BAR_STROKE), u(Ly.BAR_AMP), u(Ly.BAR_LAM), u(Ly.BAR_STEP)
-    g = {"stroke": stroke, "step": step, "tstep": step * 2, "gap": u(Ly.BAR_GAP) + stroke, "ring": 0}  # the gap between centres: edges apart + one stroke
+    g = {"stroke": stroke, "gap": u(Ly.BAR_GAP) + stroke, "ring": 0}  # the gap between centres: edges apart + one stroke
     bx, by = pl["bar"]
     if pl["ring"]:
-        cx, cy, half = pl["ring"]
-        rr = half + u(Ly.RING_PAD)
-        length = 2 * math.pi * rr
+        cx, cy, hw, hh, rad = pl["ring"]
+        pad = u(Ly.RING_PAD)
+        ra, rb, rc = hw + pad, hh + pad, rad + pad
+        length = 4 * (ra - rc) + 4 * (rb - rc) + 2 * math.pi * rc
+        lam = lam * 2  # the ring's waves are bigger and further apart than the bar's
         waves = max(1, round(length / lam))  # a whole number of waves: the wave closes on itself at 100 %
-        g.update(ring=1, rx=cx, ry=cy, rr=rr, L=length, lam=length / waves, amp=round(min(amp * 0.75, rr * 0.07), 2), bx=bx, by=by)
+        g.update(ring=1, rx=cx, ry=cy, ra=ra, rb=rb, rc=rc, L=length, lam=length / waves, amp=round(min(amp * 1.4, rc * 0.1), 2), bx=bx, by=by)
+        step = min(max(step, length / 300), stroke / 2)  # a long line has more dots a step apart, so the script's work stays what the bar's was
     else:
-        g.update(rx=0, ry=0, rr=0, L=u(Ly.BAR_W) - stroke, lam=lam, amp=amp, bx=bx, by=by)
+        g.update(rx=0, ry=0, ra=0, rb=0, rc=0, L=u(Ly.BAR_W) - stroke, lam=lam, amp=amp, bx=bx, by=by)
+    g.update(step=step, tstep=step * 2)
     return g
 
 
@@ -165,12 +214,38 @@ def ramp(frac):
 
 
 def point(g, length, off=0.0):
-    """The centre of a dot at `length` along the line, pushed `off` to the side (the wave)."""
-    if g["ring"]:
-        th = -math.pi / 2 + length / g["rr"]
-        r = g["rr"] + off
-        return g["rx"] + r * math.cos(th), g["ry"] + r * math.sin(th)
-    return g["bx"] + g["stroke"] / 2 + length, g["by"] + g["stroke"] / 2 + off
+    """The centre of a dot at `length` along the line, pushed `off` outward (the wave)."""
+    if not g["ring"]:
+        return g["bx"] + g["stroke"] / 2 + length, g["by"] + g["stroke"] / 2 + off
+    ra, rb, rc, cx, cy = g["ra"], g["rb"], g["rc"], g["rx"], g["ry"]
+    sa, sb, q = ra - rc, rb - rc, rc * math.pi / 2
+    l = length % g["L"]
+    if l < sa:
+        return cx + l, cy - rb - off
+    l -= sa
+    for ax, ay, a0, straight in (
+        (sa, -sb, -math.pi / 2, None),
+        (None, None, None, ("v", 1)),
+        (sa, sb, 0.0, None),
+        (None, None, None, ("h", -1)),
+        (-sa, sb, math.pi / 2, None),
+        (None, None, None, ("v", -1)),
+        (-sa, -sb, math.pi, None),
+    ):
+        if straight is None:
+            if l < q:
+                th = a0 + l / rc
+                return cx + ax + (rc + off) * math.cos(th), cy + ay + (rc + off) * math.sin(th)
+            l -= q
+        elif straight[0] == "v":
+            if l < 2 * sb:
+                return (cx + ra + off, cy - sb + l) if straight[1] > 0 else (cx - ra - off, cy + sb - l)
+            l -= 2 * sb
+        else:
+            if l < 2 * sa:
+                return cx + sa - l, cy + rb + off
+            l -= 2 * sa
+    return cx - sa + l, cy - rb - off
 
 
 def indicator_dots(g, s0, length, amp_scale=1.0, phase=0.0):
@@ -260,14 +335,32 @@ def script(look, pl):
         f"BX = {n(bx)}; BY = {n(by)}; BW = {n(BW)}; STROKE = {n(STROKE)}; AMP = {n(g['amp'])}; LAM = {n(g['lam'])}; STEP = {n(g['step'])}; TSTEP = {n(g['tstep'])}; GAP = {n(g['gap'])};"
     )
     a(
-        f"RING = {g['ring']}; RX = {n(g['rx'])}; RY = {n(g['ry'])}; RR = {n(g['rr'])}; IL = {n(g['L'])}; NDOT = {ndot}; NTR = {ntr};"
+        f"RING = {g['ring']}; RX = {n(g['rx'])}; RY = {n(g['ry'])}; RA = {n(g['ra'])}; RB = {n(g['rb'])}; RC = {n(g['rc'])}; IL = {n(g['L'])}; NDOT = {ndot}; NTR = {ntr};"
     )
     a(f"PROGRESS = {1 if pl['bar_mode'] == 'progress' else 0}; shown = 0; target = 0; pw_on = 0;")
     a('img_dot = load("dot.png"); img_tdot = load("tdot.png");')
     a('s_stop = add("stop.png", BX + IL, BY, 7); s_stop.SetOpacity(0);')
     a("""fun ind_pt(l, off) {
-  if (RING) { th = -Math.Pi / 2 + l / RR; rr = RR + off; ipx = RX + rr * Math.Cos(th); ipy = RY + rr * Math.Sin(th); }
-  else { ipx = BX + STROKE / 2 + l; ipy = BY + STROKE / 2 + off; }
+  if (RING == 0) { ipx = BX + STROKE / 2 + l; ipy = BY + STROKE / 2 + off; return; }
+  sa = RA - RC; sb = RB - RC; q = RC * Math.Pi / 2; rf = RC + off;
+  l = l % IL;
+  if (l < sa) { ipx = RX + l; ipy = RY - RB - off; return; }
+  l = l - sa;
+  if (l < q) { th = l / RC - Math.Pi / 2; ipx = RX + sa + rf * Math.Cos(th); ipy = RY - sb + rf * Math.Sin(th); return; }
+  l = l - q;
+  if (l < 2 * sb) { ipx = RX + RA + off; ipy = RY - sb + l; return; }
+  l = l - 2 * sb;
+  if (l < q) { th = l / RC; ipx = RX + sa + rf * Math.Cos(th); ipy = RY + sb + rf * Math.Sin(th); return; }
+  l = l - q;
+  if (l < 2 * sa) { ipx = RX + sa - l; ipy = RY + RB + off; return; }
+  l = l - 2 * sa;
+  if (l < q) { th = l / RC + Math.Pi / 2; ipx = RX - sa + rf * Math.Cos(th); ipy = RY + sb + rf * Math.Sin(th); return; }
+  l = l - q;
+  if (l < 2 * sb) { ipx = RX - RA - off; ipy = RY + sb - l; return; }
+  l = l - 2 * sb;
+  if (l < q) { th = l / RC + Math.Pi; ipx = RX - sa + rf * Math.Cos(th); ipy = RY - sb + rf * Math.Sin(th); return; }
+  l = l - q;
+  ipx = RX - sa + l; ipy = RY - RB - off;
 }
 for (i = 0; i < NDOT; i++) { dots[i] = Sprite(img_dot); dots[i].SetZ(6); dots[i].SetOpacity(0); }
 for (i = 0; i < NTR; i++) {

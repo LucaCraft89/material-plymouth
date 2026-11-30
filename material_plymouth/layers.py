@@ -201,6 +201,7 @@ def side_hero(look, W, H):
 BAR_W, BAR_STROKE, BAR_AMP, BAR_LAM, BAR_STEP = 560, 10, 6, 44, 2  # 1080-high design values
 BAR_GAP = 8  # M3: the free space between the wave and the track after it (the edges, not the centres)
 RING_PAD = 14  # the ring's line runs this far outside the cookie's edge
+RING_RAIL_DOWN = 36  # in the rail style the title and the pills move down this far to leave room for the ring round the card
 RING_SHIFT = 18  # the row's name moves this far right to leave room for the ring (list and split)
 
 
