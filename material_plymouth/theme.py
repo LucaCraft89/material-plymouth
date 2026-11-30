@@ -147,7 +147,7 @@ def _plan(look, W, H, motion, bar, indicator):
         put("title", down(Ly.title(look, W, H)), 6)
         put("pills", down(Ly.pills(look, W, H)), 6, "pills")
         bx, by = cx - u(Ly.BAR_W) // 2, u(755)
-        slot = (cx, u(701))
+        slot = (cx, u(701) + dy)  # where the pills are: the message takes their place
     else:
         x0 = None if style == "list" else R.split_x(W)
         r = (discs if disc == "row_cookie" else (lambda f, *a, **k: f(*a, **k)))(Ly.row, look, W, H, x0, shift=u(Ly.RING_SHIFT) if ring_ok and style == "list" else 0)

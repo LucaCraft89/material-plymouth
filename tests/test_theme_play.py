@@ -89,13 +89,14 @@ class Play(unittest.TestCase):
         secs=4,
         build=(W, H),
         screen=(W, H),
+        indicator="ring",
     ):
         """Build the theme for these options and play it. Returns {frames, cpu, answer, look}."""
         Play.n += 1
         base = Path(self.tmp.name) / f"case{Play.n}"
         conf = dict(conf or self.conf, STYLE=style)
         look = adapter.look(conf, ov or self.ov, adapter.parse_os_release(FEDORA), height=build[1], c=self.c)
-        theme.build(look, build[0], build[1], base / "material", motion=motion, bar=bar)
+        theme.build(look, build[0], build[1], base / "material", motion=motion, bar=bar, indicator=indicator)
         env = dict(os.environ, PLY_MODE=mode, PROMPT="1" if prompt else "0")
         r = subprocess.run(
             [
@@ -246,9 +247,11 @@ class Prompt(Play):
         return (fx, fy, fx + 560, fy + 72)
 
     def test_the_disk_password_prompt(self):
-        for style in ("rail", "list"):
-            with self.subTest(style=style):
-                r = self.play(style, prompt=True)
+        # rail with the ring has its pills moved down into the measured box (they are hidden while the prompt shows, back after Enter), so the count after
+        # Enter would see them: that case runs with the bar, whose layout the box was measured on
+        for style, indicator in (("rail", "bar"), ("list", "ring")):
+            with self.subTest(style=style, indicator=indicator):
+                r = self.play(style, prompt=True, indicator=indicator)
                 box = self.field()
                 dot = self.hexc(r["look"].palette["onSurface"])
                 px = [count(f, dot, box) for f in r["frames"]]
@@ -271,7 +274,10 @@ class Messages(Play):
     def test_shutdown_mode_shows_its_message_instead_of_the_pills(self):
         boot, down = self.play(mode="boot", secs=2), self.play(mode="shutdown", secs=2)
         ink = self.hexc(down["look"].palette["onSurfaceVariant"])
-        slot = (W // 2 - 200, 701 - 30, W // 2 + 200, 701 + 30)
+        import re
+
+        sy = int(float(re.search(r"SLOT_Y = ([\d.]+)", (Path(self.tmp.name) / f"case{Play.n}/material/material.script").read_text())[1]))
+        slot = (W // 2 - 200, sy - 30, W // 2 + 200, sy + 30)  # where the script puts the message (rail with the ring has it lower)
         self.assertLess(
             count(boot["frames"][1], ink, slot), 30, "in boot mode the slot holds the pills, not the message"
         )
