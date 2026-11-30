@@ -161,6 +161,29 @@ class Command(unittest.TestCase):
         box = ImageChops.difference(Image.open(a), Image.open(b)).getbbox()
         self.assertTrue(box[0] >= x0 - 2 and box[2] <= x1 + 2 and box[1] >= y0 - 2 and box[3] <= y1 + 2, (box, (x0, y0, x1, y1)))
 
+    def test_a_logo_of_your_own_is_drawn_in_the_cookie(self):
+        from PIL import Image
+
+        (self.root / "var/lib/material-boot").mkdir(parents=True)
+        logo = Image.new("RGBA", (200, 100), (0, 0, 0, 0))
+        logo.paste((220, 30, 30, 255), (20, 10, 180, 90))
+        logo.save(self.root / "var/lib/material-boot/logo.png")
+
+        def reds(conf, **env):
+            (self.root / "etc/material-grub.conf").write_text(conf)
+            out = self.root / "own.png"
+            rc, text = self.mg("plymouth", "preview", "boot", str(out), "--size", "1280x720", "--root", str(self.root), "--no-indicator", **env)
+            self.assertEqual(rc, 0, text)
+            im = Image.open(out).convert("RGB")
+            return sum(1 for p in im.getdata() if p[0] > 190 and p[1] < 70 and p[2] < 70)
+
+        own = "LOGO_FILE=/var/lib/material-boot/logo.png\n"
+        self.assertGreater(reds(own + "LOGO_STYLE=colour\n"), 500, "the logo of your own, in colour, is in the cookie")
+        self.assertEqual(reds(own), 0, "as a silhouette it is the dark ink, not red")
+        self.assertEqual(reds("LOGO_STYLE=colour\n"), 0, "without LOGO_FILE the picture is not used")
+        (self.root / "var/lib/material-boot/logo.png").write_bytes(b"junk")
+        self.assertEqual(reds(own + "LOGO_STYLE=colour\n"), 0, "a broken file falls back to the firmware's logo")
+
     def test_status(self):
         rc, out = self.mg("plymouth", "status", "--json", "--root", str(self.root))
         self.assertEqual(rc, 0, out)

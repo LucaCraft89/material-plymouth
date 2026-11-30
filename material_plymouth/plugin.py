@@ -77,6 +77,8 @@ def _settings(core, root):
     for pr in problems:
         print(f"material-grub: overrides: {pr}", file=sys.stderr)
     text = (Path(root or "/") / "etc/os-release").read_text() if (Path(root or "/") / "etc/os-release").exists() else ""
+    if root and conf.get("LOGO_FILE"):  # a logo of your own lives under the root too (the editor's scratch root has its copy)
+        conf["LOGO_FILE"] = str(Path(root) / conf["LOGO_FILE"].lstrip("/"))
     return conf, overrides, adapter.parse_os_release(text)
 
 

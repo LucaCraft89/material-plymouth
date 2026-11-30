@@ -73,11 +73,11 @@ def cookie(look, W, H):
 
 
 def logo(look, W, H):
-    """The firmware (BGRT) logo, or the Linux penguin where the firmware has none, upright on the cookie. None when COOKIE=off or LOGO=off."""
+    """A logo of your own (LOGO_FILE), else the firmware (BGRT) logo, or the Linux penguin where the firmware has none, upright on the cookie. None when COOKIE=off or LOGO=off."""
     if not (look.cookie and look.logo):
         return None
     R = look.R
-    im = look.core.mgscenes.machine_logo(look.core.pkg, R.u(120))
+    im = look.core.mgscenes.machine_logo(look.core.pkg, R.u(120), conf=look.conf)
     if im is None:
         return None
     return im, round(W - R.u(150 - R.cookie_off[0]) - im.width / 2), round(R.u(140 + R.cookie_off[1]) - im.height / 2)
