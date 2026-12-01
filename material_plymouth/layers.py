@@ -73,11 +73,11 @@ def cookie(look, W, H):
 
 
 def logo(look, W, H):
-    """The firmware (BGRT) logo, or the Linux penguin where the firmware has none, upright on the cookie. None when COOKIE=off or LOGO=off."""
+    """A logo of your own (LOGO_FILE), else the firmware (BGRT) logo, or the Linux penguin where the firmware has none, upright on the cookie. None when COOKIE=off or LOGO=off."""
     if not (look.cookie and look.logo):
         return None
     R = look.R
-    im = look.core.mgscenes.machine_logo(look.core.pkg, R.u(120))
+    im = look.core.mgscenes.machine_logo(look.core.pkg, R.u(120), conf=look.conf)
     if im is None:
         return None
     return im, round(W - R.u(150 - R.cookie_off[0]) - im.width / 2), round(R.u(140 + R.cookie_off[1]) - im.height / 2)
@@ -139,7 +139,7 @@ def row_geometry(look, W, H, x0=None):
     return {"x0": x0, "top": top, "row": rowh, "col": col}
 
 
-def row(look, W, H, x0=None):
+def row(look, W, H, x0=None, shift=0):
     """The selected row of list/split: {'row_cookie': square shape (rotates and morphs), 'row_glyph': upright glyph, 'row_pill': the name pill}, plus 'geometry'."""
     R, p, e = look.R, look.palette, look.entry
     u, L = R.u, R.LIST
@@ -148,11 +148,11 @@ def row(look, W, H, x0=None):
     hexc = look.core.mgscenes.hexc
     glyph = R.glyph(e["key"], u(L["shape_glyph"]), hexc(p["onPrimary"]) + (255,))
     ph = u(64)
-    pill = R._list_pill(R.list_label(e), e, p, True, col - rowh - u(14), ph)
+    pill = R._list_pill(R.list_label(e), e, p, True, col - rowh - u(14) - shift, ph)
     return {
         "row_cookie": (R.shape("cookie", rowh, p["primary"]), x0, top),
         "row_glyph": (glyph, round(x0 + rowh / 2 - glyph.width / 2), round(top + rowh / 2 - glyph.height / 2)),
-        "row_pill": (pill, x0 + rowh + u(14), top + (rowh - ph) // 2),
+        "row_pill": (pill, x0 + rowh + u(14) + shift, top + (rowh - ph) // 2),
         "geometry": g,
     }
 
@@ -199,17 +199,24 @@ def side_hero(look, W, H):
 
 # ---------------------------------------------------------------- the wavy bar, the password prompt and the messages
 BAR_W, BAR_STROKE, BAR_AMP, BAR_LAM, BAR_STEP = 560, 10, 6, 44, 2  # 1080-high design values
+BAR_GAP = 8  # M3: the free space between the wave and the track after it (the edges, not the centres)
+RING_PAD = 14  # the ring's line runs this far outside the cookie's edge
+RING_RAIL_DOWN = (
+    48  # in the rail style the title and the pills move down this far to leave room for the ring round the card
+)
+RING_SHIFT = 18  # the row's name moves this far right to leave room for the ring (list and split)
 
 
-def bar_assets(look):
-    """The pictures of the wavy bar: a dot of the wave (the wave is drawn from them), the track and the stop dot. All in the screen's pixels."""
+def bar_assets(look, stroke=None):
+    """The pictures of the indicator, bar or ring: a dot of the wave, a dot of the track (both are drawn from dots: the track is only the part after the wave) and
+    the stop dot at the bar's end. All in the screen's pixels."""
     R, p = look.R, look.palette
     u = R.u
     hexc = look.core.mgscenes.hexc
-    s = u(BAR_STROKE)
+    s = stroke or u(BAR_STROKE)
     return {
         "dot": R.rrect(s, s, s // 2, hexc(p["primary"]) + (255,)),
-        "track": R.rrect(u(BAR_W), s, s // 2, hexc(p["secondaryContainer"]) + (255,)),
+        "tdot": R.rrect(s, s, s // 2, hexc(p["secondaryContainer"]) + (255,)),
         "stop": R.rrect(s, s, s // 2, hexc(p["primary"]) + (255,)),
     }
 
@@ -242,8 +249,9 @@ def text_line(look, text, size, weight=420):
 
 MESSAGES = {
     "msg_shutdown": "Shutting down",
+    "msg_reboot": "Restarting",
     "msg_updates": "Installing updates",
-}  # Plymouth's mode says shutdown or updates, not poweroff or reboot
+}  # Plymouth's modes: shutdown (power off), reboot (a restart: newer Plymouth, as on Fedora, runs it in this mode, not in shutdown), updates and its two upgrade kinds
 
 
 def message_assets(look):

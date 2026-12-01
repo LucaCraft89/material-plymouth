@@ -144,7 +144,16 @@ def tree_hash(path):
 def render(system, conf, overrides, osrel, W, H, out):
     """Render the theme for these settings into `out` (its .plymouth file points at the installed place). Returns (look, build info)."""
     look = adapter.look(conf, overrides, osrel, height=H)
-    info = theme.build(look, W, H, out, motion=conf["PLYMOUTH_MOTION"], bar=conf["PLYMOUTH_BAR"], install_dir=THEME_DIR)
+    info = theme.build(
+        look,
+        W,
+        H,
+        out,
+        motion=conf["PLYMOUTH_MOTION"],
+        bar=conf["PLYMOUTH_BAR"],
+        indicator=conf["PLYMOUTH_INDICATOR"],
+        install_dir=THEME_DIR,
+    )
     return look, info
 
 
@@ -288,9 +297,11 @@ def apply(
     regen_grub=None,
     size=None,
     stamp=None,
+    progress=None,
 ):
     """Render, install and enable the theme. Returns a Result; on any failure everything is put back (status 'rolled-back') or nothing was touched ('refused')."""
     say = log
+    step = _stepper(progress)
     if conf.get("PLYMOUTH") == "off":
         return remove(system, yes=yes, ask=ask, log=log, dry_run=dry_run, why="PLYMOUTH=off")
     plugin, tool = system.script_plugin(), system.initramfs_tool()
@@ -316,6 +327,7 @@ def apply(
     themes.mkdir(parents=True, exist_ok=True)
     stage = themes / f".{THEME_NAME}.new"
     shutil.rmtree(stage, ignore_errors=True)
+    step("Rendering the theme", f"{W}x{H}")
     try:
         look, info = render(system, conf, overrides, osrel, W, H, stage)
     except Exception as e:
@@ -356,6 +368,9 @@ def apply(
 
     # ---- the change, with an undo for every step
     stamp = stamp or time.strftime("%Y%m%d-%H%M%S")
+    step(
+        "Backing up what will change", f"{len(images)} initramfs image(s) and the boot settings, in /{BACKUPS}/{stamp}"
+    )
     bk = Backup(system, stamp)
     bk.make()
     bk.save_images(images)
@@ -366,6 +381,7 @@ def apply(
     failure = None
     try:
         # 1. the theme directory: the old one is moved aside, the new one renamed in
+        step("Installing the theme and making it the default", THEME_DIR)
         final, aside = system.p(THEME_DIR), system.p(f"{BACKUPS}/{stamp}/previous-theme")
         had = final.exists()
         if had:
@@ -384,6 +400,7 @@ def apply(
         undo.append(("the default theme", lambda: must(system.reset_default_theme(prev_default, THEME_FILE))))
         # 3. the command line and the hook
         if ed:
+            step("Editing the kernel command line", "; ".join(" ".join(w) for _k, w in ed))
             done_edits = apply_edits(system, ed, bk)
             undo.append(
                 (
@@ -400,10 +417,20 @@ def apply(
                     raise RuntimeError(f"could not regenerate grub.cfg: {msg}")
         # 4. the initramfs
         undo.append(("the initramfs images", lambda: bk.restore_images(images)))
+        step(
+            f"Rebuilding the initramfs with {tool}",
+            f"{len(images)} image(s); this is the long step, usually a minute or more",
+        )
         ok, out = rebuild(system, tool)
         if not ok:
             raise RuntimeError(f"{tool} failed: {out}")
+        step(
+            "Checking every rebuilt initramfs",
+            "each must hold the theme, the script plugin, the label plugin and its pictures",
+        )
         problems, checked, unverified = verify_images(system, tool, t0 - 2)
+        for name in checked:
+            step.detail(f"ok: {name}")
         if problems:
             raise RuntimeError("the rebuilt initramfs is not right: " + "; ".join(problems))
     except Exception as e:
@@ -438,12 +465,25 @@ def apply(
     return Result("applied", msgs, plan=plan, state=state)
 
 
+def _stepper(progress):
+    """`step(text, detail)` reports a step of the work to `progress` (the installer's one view); a no-op when nobody listens. `step.detail(text)` adds a line."""
+
+    def step(text, detail=None):
+        if progress:
+            progress({"event": "step", "text": text})
+            if detail:
+                progress({"event": "detail", "text": detail})
+
+    step.detail = lambda text: progress and progress({"event": "detail", "text": text})
+    return step
+
+
 def plan_text(items):
     return "To make Plymouth start, this will:\n  - " + "\n  - ".join(items) + "\nContinue?"
 
 
 # ---------------------------------------------------------------- remove
-def remove(system, *, yes=False, ask=None, log=print, dry_run=False, why="requested", stamp=None):
+def remove(system, *, yes=False, ask=None, log=print, dry_run=False, why="requested", stamp=None, progress=None):
     """Undo apply: the default theme, the edits it added, the theme directory; rebuild the initramfs (and check it no longer has the theme)."""
     state = read_state(system)
     if not state and not system.p(THEME_DIR).exists():
@@ -459,8 +499,10 @@ def remove(system, *, yes=False, ask=None, log=print, dry_run=False, why="reques
     ]
     if dry_run:
         return Result("dry-run", plan=plan)
+    step = _stepper(progress)
     images = system.images()
     stamp = stamp or time.strftime("%Y%m%d-%H%M%S") + "-remove"
+    step("Backing up what will change", f"{len(images)} initramfs image(s) and the boot settings")
     bk = Backup(system, stamp)
     bk.make()
     bk.save_images(images)
@@ -470,6 +512,7 @@ def remove(system, *, yes=False, ask=None, log=print, dry_run=False, why="reques
     final = system.p(THEME_DIR)
     aside = system.p(f"{BACKUPS}/{stamp}/previous-theme")
     try:
+        step("Going back to the previous theme and taking out the edits")
         ok, msg = system.reset_default_theme(prev, THEME_FILE)
         undo.append(("the default theme", lambda: must(system.set_default_theme(THEME_NAME, THEME_FILE))))
         if not ok:
@@ -493,6 +536,10 @@ def remove(system, *, yes=False, ask=None, log=print, dry_run=False, why="reques
             )
         if tool:
             undo.append(("the initramfs images", lambda: bk.restore_images(images)))
+            step(
+                f"Rebuilding the initramfs with {tool}",
+                f"{len(images)} image(s); this is the long step, usually a minute or more",
+            )
             ok, out = rebuild(system, tool)
             if not ok:
                 raise RuntimeError(f"{tool} failed: {out}")

@@ -12,7 +12,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import adapter, apply
+from . import adapter, apply, deps
 from .system import THEME_NAME, System
 
 SRC = (
@@ -167,7 +167,15 @@ def hook_install(ctx):
         return {"changed": False, "notes": hook_plan(ctx)}
     package = ctx.how == "package"
     notes = lay_down(ctx)
+    tried = None
     try:
+        if deps.wanted(ctx) and deps.missing(system):
+            ctx.progress({"event": "step", "text": "Installing Plymouth's packages"})
+            ctx.progress({"event": "detail", "text": "missing: " + ", ".join(deps.missing(system))})
+            ok, tried = deps.install(system)
+            if ok:
+                notes.append(tried)
+                tried = None
         if package and not apply.read_state(system):
             return {
                 "changed": bool(notes),
@@ -182,12 +190,14 @@ def hook_install(ctx):
             yes=ctx.yes,
             if_changed=True,
             no_cmdline=bool(ctx.options.get("no-cmdline")) or package,
-            ask=_ask,
+            ask=getattr(ctx, "ask", None)
+            or _ask,  # the installer's question: shown without the progress line on top, and False when nobody can answer
             log=lambda *_a: None,
+            progress=ctx.progress,
         )
         if not res.ok:
             _report(res)
-            raise RuntimeError("; ".join(res.messages))
+            raise RuntimeError(("; ".join([tried] + res.messages)) if tried else "; ".join(res.messages))
     except BaseException:
         if notes:  # a part that failed is not left half installed: what this run put there goes again
             take_away(ctx)
@@ -218,7 +228,7 @@ def hook_uninstall(ctx):
         }
     notes = []
     if theme:
-        res = apply.remove(system, yes=True, ask=_ask, log=lambda *_a: None)
+        res = apply.remove(system, yes=True, ask=_ask, log=lambda *_a: None, progress=ctx.progress)
         if not res.ok:
             raise RuntimeError("; ".join(res.messages))
         notes = res.messages

@@ -61,6 +61,33 @@ class Entry(unittest.TestCase):
         self.assertTrue(set(listed) <= set(plugins.HOOKS))
 
 
+class Reports(Base):
+    """What the part reports reaches the installer's one view (ctx.progress), instead of being thrown away."""
+
+    def test_the_install_reports_its_steps_through_the_context(self):
+        events = []
+        hooks.hook_install(self.ctx(progress=events.append))
+        steps = [e["text"] for e in events if e["event"] == "step"]
+        self.assertIn("Rendering the theme", steps)
+        self.assertIn("Rebuilding the initramfs with dracut", steps)
+
+    def test_the_removal_reports_its_steps_too(self):
+        hooks.hook_install(self.ctx())
+        events = []
+        hooks.hook_uninstall(self.ctx(progress=events.append))
+        self.assertIn("Rebuilding the initramfs with dracut", [e["text"] for e in events if e["event"] == "step"])
+
+    def test_the_command_line_prints_a_line_per_step(self):
+        from material_plymouth import plugin
+
+        out = []
+        show = plugin._progress(out.append)
+        show({"event": "step", "text": "Rendering the theme"})
+        show({"event": "detail", "text": "1920x1080"})
+        show({"event": "ok", "text": "ignored"})
+        self.assertEqual(out, ["  > Rendering the theme", "      1920x1080"])
+
+
 class Detect(Base):
     def test_nothing_is_found_on_a_fresh_machine(self):
         self.assertFalse(hooks.hook_detect(self.ctx())["found"])
@@ -76,6 +103,37 @@ class Detect(Base):
         d = hooks.hook_detect(self.ctx(previous="1.0.0"))
         self.assertEqual((d["found"], d["version"]), (True, "1.0.0"))
         self.assertTrue(any("not applied" in x for x in d["details"]))
+
+
+class Asks(Base):
+    """Editing the kernel command line needs the person's consent: with `--yes` it is given, otherwise the installer's `ctx.ask` is asked (once), and no answer means no edit."""
+
+    def edited(self):
+        return any(
+            c[:2] == ["grubby", "--update-kernel=ALL"] for c in self.fs.calls
+        )  # Fedora edits the boot entries with grubby
+
+    def test_without_yes_the_question_goes_through_the_installers_ask(self):
+        asked = []
+        hooks.hook_install(self.ctx(yes=False, ask=lambda text: asked.append(text) or True))
+        self.assertEqual(len(asked), 1)
+        self.assertIn("kernel command line", asked[0])
+        self.assertTrue(self.edited())
+
+    def test_a_no_leaves_the_command_line_alone_and_the_theme_is_still_installed(self):
+        hooks.hook_install(self.ctx(yes=False, ask=lambda text: False))
+        self.assertFalse(self.edited())
+        self.assertTrue((self.root / THEME / "material.script").is_file())
+
+    def test_nobody_to_ask_is_a_no(self):  # the default ctx.ask of a core run by a script
+        hooks.hook_install(self.ctx(yes=False))
+        self.assertFalse(self.edited())
+
+    def test_yes_asks_nothing(self):
+        asked = []
+        hooks.hook_install(self.ctx(yes=True, ask=lambda text: asked.append(text) or False))
+        self.assertEqual(asked, [])
+        self.assertTrue(self.edited())
 
 
 class Install(Base):

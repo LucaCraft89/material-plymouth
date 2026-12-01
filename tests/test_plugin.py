@@ -34,6 +34,32 @@ if [ $# -eq 0 ]; then cat "$f" 2>/dev/null || echo bgrt; elif [ "$1" = "--reset"
 """
 
 
+class GrubRegen(unittest.TestCase):
+    """After a change of the kernel command line grub.cfg is rebuilt with `material-boot grub apply`: the old `material-grub` command is gone."""
+
+    def setUp(self):
+        from material_plymouth import plugin
+
+        self.plugin = plugin
+        self.ran = []
+        self.system = type("S", (), {"run": lambda s, cmd: (self.ran.append(cmd) or 0, "")})()
+
+    def test_without_the_grub_part_there_is_nothing_to_rebuild(self):
+        core = type("C", (), {"parts": ("plymouth",)})()
+        self.assertIsNone(self.plugin._grub_regen(self.system, core))
+
+    def test_with_the_grub_part_it_runs_material_boot_grub_apply(self):
+        core = type("C", (), {"parts": ("grub", "plymouth")})()
+        old = os.environ.get("MB_CLI_SELF")
+        os.environ["MB_CLI_SELF"] = "/usr/bin/material-boot"
+        try:
+            regen = self.plugin._grub_regen(self.system, core)
+        finally:
+            os.environ.pop("MB_CLI_SELF") if old is None else os.environ.update(MB_CLI_SELF=old)
+        self.assertEqual(regen(), (True, ""))
+        self.assertEqual(self.ran, [["/usr/bin/material-boot", "grub", "apply"]])
+
+
 class Command(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -109,11 +135,92 @@ class Command(unittest.TestCase):
     def test_preview_writes_a_still_of_each_screen(self):
         from PIL import Image
 
-        for screen in ("boot", "password", "shutdown"):
+        for screen in ("boot", "password", "shutdown", "reboot"):
             out = self.root / f"{screen}.png"
             rc, text = self.mg("plymouth", "preview", screen, str(out), "--size", "640x360", "--root", str(self.root))
             self.assertEqual(rc, 0, text)
             self.assertEqual(Image.open(out).size, (640, 360), screen)
+
+    def test_preview_without_the_indicator_and_its_numbers_for_a_viewer(self):
+        from PIL import Image, ImageChops
+
+        a, b, js = self.root / "a.png", self.root / "b.png", self.root / "g.json"
+        base = ("--size", "640x360", "--root", str(self.root), "--indicator", "ring")
+        self.assertEqual(self.mg("plymouth", "preview", "boot", str(a), *base)[0], 0)
+        rc, text = self.mg("plymouth", "preview", "boot", str(b), "--no-indicator", "--geometry", str(js), *base)
+        self.assertEqual(rc, 0, text)
+        self.assertIsNotNone(
+            ImageChops.difference(Image.open(a), Image.open(b)).getbbox(), "the indicator is left out of the still"
+        )
+        spec = json.loads(js.read_text())
+        for k in (
+            "L",
+            "lam",
+            "amp",
+            "stroke",
+            "gap",
+            "step",
+            "ring",
+            "rx",
+            "ry",
+            "ra",
+            "rb",
+            "rc",
+            "wave",
+            "track",
+            "mode",
+            "period",
+        ):
+            self.assertIn(k, spec)
+        self.assertEqual((spec["W"], spec["H"]), (640, 360))
+        self.assertEqual(spec["ring"], 1)
+        # the still without the indicator differs from the one with it only inside the ring's box
+        x0, x1 = (
+            spec["rx"] - spec["ra"] - spec["stroke"] - spec["amp"],
+            spec["rx"] + spec["ra"] + spec["stroke"] + spec["amp"],
+        )
+        y0, y1 = (
+            spec["ry"] - spec["rb"] - spec["stroke"] - spec["amp"],
+            spec["ry"] + spec["rb"] + spec["stroke"] + spec["amp"],
+        )
+        box = ImageChops.difference(Image.open(a), Image.open(b)).getbbox()
+        self.assertTrue(
+            box[0] >= x0 - 2 and box[2] <= x1 + 2 and box[1] >= y0 - 2 and box[3] <= y1 + 2, (box, (x0, y0, x1, y1))
+        )
+
+    def test_a_logo_of_your_own_is_drawn_in_the_cookie(self):
+        from PIL import Image
+
+        (self.root / "var/lib/material-boot").mkdir(parents=True)
+        logo = Image.new("RGBA", (200, 100), (0, 0, 0, 0))
+        logo.paste((220, 30, 30, 255), (20, 10, 180, 90))
+        logo.save(self.root / "var/lib/material-boot/logo.png")
+
+        def reds(conf, **env):
+            (self.root / "etc/material-grub.conf").write_text(conf)
+            out = self.root / "own.png"
+            rc, text = self.mg(
+                "plymouth",
+                "preview",
+                "boot",
+                str(out),
+                "--size",
+                "1280x720",
+                "--root",
+                str(self.root),
+                "--no-indicator",
+                **env,
+            )
+            self.assertEqual(rc, 0, text)
+            im = Image.open(out).convert("RGB")
+            return sum(1 for p in im.getdata() if p[0] > 190 and p[1] < 70 and p[2] < 70)
+
+        own = "LOGO_FILE=/var/lib/material-boot/logo.png\n"
+        self.assertGreater(reds(own + "LOGO_STYLE=colour\n"), 500, "the logo of your own, in colour, is in the cookie")
+        self.assertEqual(reds(own), 0, "as a silhouette it is the dark ink, not red")
+        self.assertEqual(reds("LOGO_STYLE=colour\n"), 0, "without LOGO_FILE the picture is not used")
+        (self.root / "var/lib/material-boot/logo.png").write_bytes(b"junk")
+        self.assertEqual(reds(own + "LOGO_STYLE=colour\n"), 0, "a broken file falls back to the firmware's logo")
 
     def test_status(self):
         rc, out = self.mg("plymouth", "status", "--json", "--root", str(self.root))

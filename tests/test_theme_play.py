@@ -89,13 +89,14 @@ class Play(unittest.TestCase):
         secs=4,
         build=(W, H),
         screen=(W, H),
+        indicator="ring",
     ):
         """Build the theme for these options and play it. Returns {frames, cpu, answer, look}."""
         Play.n += 1
         base = Path(self.tmp.name) / f"case{Play.n}"
         conf = dict(conf or self.conf, STYLE=style)
         look = adapter.look(conf, ov or self.ov, adapter.parse_os_release(FEDORA), height=build[1], c=self.c)
-        theme.build(look, build[0], build[1], base / "material", motion=motion, bar=bar)
+        theme.build(look, build[0], build[1], base / "material", motion=motion, bar=bar, indicator=indicator)
         env = dict(os.environ, PLY_MODE=mode, PROMPT="1" if prompt else "0")
         r = subprocess.run(
             [
@@ -246,9 +247,11 @@ class Prompt(Play):
         return (fx, fy, fx + 560, fy + 72)
 
     def test_the_disk_password_prompt(self):
-        for style in ("rail", "list"):
-            with self.subTest(style=style):
-                r = self.play(style, prompt=True)
+        # rail with the ring has its pills moved down into the measured box (they are hidden while the prompt shows, back after Enter), so the count after
+        # Enter would see them: that case runs with the bar, whose layout the box was measured on
+        for style, indicator in (("rail", "bar"), ("list", "ring")):
+            with self.subTest(style=style, indicator=indicator):
+                r = self.play(style, prompt=True, indicator=indicator)
                 box = self.field()
                 dot = self.hexc(r["look"].palette["onSurface"])
                 px = [count(f, dot, box) for f in r["frames"]]
@@ -269,9 +272,30 @@ class Prompt(Play):
 
 class Messages(Play):
     def test_shutdown_mode_shows_its_message_instead_of_the_pills(self):
-        boot, down = self.play(mode="boot", secs=2), self.play(mode="shutdown", secs=2)
+        self.message_replaces_the_pills("shutdown")
+
+    def test_reboot_mode_shows_its_message_instead_of_the_pills(self):
+        """Newer Plymouth (Fedora's) runs a restart in mode `reboot`, not `shutdown`: it showed the boot-up pills when the theme only knew `shutdown`."""
+        self.message_replaces_the_pills("reboot")
+
+    def message_replaces_the_pills(self, mode):
+        boot, down = self.play(mode="boot", secs=2), self.play(mode=mode, secs=2)
         ink = self.hexc(down["look"].palette["onSurfaceVariant"])
-        slot = (W // 2 - 200, 701 - 30, W // 2 + 200, 701 + 30)
+        import re
+
+        sy = int(
+            float(
+                re.search(
+                    r"SLOT_Y = ([\d.]+)", (Path(self.tmp.name) / f"case{Play.n}/material/material.script").read_text()
+                )[1]
+            )
+        )
+        slot = (
+            W // 2 - 200,
+            sy - 30,
+            W // 2 + 200,
+            sy + 30,
+        )  # where the script puts the message (rail with the ring has it lower)
         self.assertLess(
             count(boot["frames"][1], ink, slot), 30, "in boot mode the slot holds the pills, not the message"
         )
@@ -283,3 +307,68 @@ class Messages(Play):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def components(im, colour, tol=6, min_size=12):
+    """The number of separate blobs of `colour` on the picture (8-connected, on a half-size grid, blobs under `min_size` cells are noise)."""
+    w, h = im.width // 2, im.height // 2
+    small = im.convert("RGB").resize((w, h), Image.NEAREST)
+    px = small.load()
+    hit = [[near(px[x, y], colour, tol) for x in range(w)] for y in range(h)]
+    seen, found = set(), 0
+    for y0 in range(h):
+        for x0 in range(w):
+            if not hit[y0][x0] or (x0, y0) in seen:
+                continue
+            stack, size = [(x0, y0)], 0
+            seen.add((x0, y0))
+            while stack:
+                x, y = stack.pop()
+                size += 1
+                for dx in (-1, 0, 1):
+                    for dy in (-1, 0, 1):
+                        nx, ny = x + dx, y + dy
+                        if 0 <= nx < w and 0 <= ny < h and hit[ny][nx] and (nx, ny) not in seen:
+                            seen.add((nx, ny))
+                            stack.append((nx, ny))
+            found += size >= min_size
+    return found
+
+
+class IndicatorOnScreen(Play):
+    """The indicator on the real Plymouth screen: the dots make ONE wave and ONE track (nothing left behind where the wave has been, no stray dots), whatever mode."""
+
+    def test_the_wave_and_the_track_are_each_one_piece_in_every_frame(self):
+        for ind in ("ring", "bar"):
+            for bar in ("indeterminate", "progress"):
+                with self.subTest(indicator=ind, bar=bar):
+                    r = self.play("split", "full", bar=bar, indicator=ind, secs=5)
+                    look = r["look"]
+                    p = look.palette
+                    wave, track = self.hexc(p["primary"]), self.hexc(p["secondaryContainer"])
+                    pl = theme.plan(look, W, H, "full", bar, ind)
+                    g = theme.geometry(look, pl)
+                    pad = int(g["stroke"] + g["amp"] + 4)
+                    if g["ring"]:
+                        box = (
+                            g["rx"] - g["ra"] - pad,
+                            g["ry"] - g["rb"] - pad,
+                            g["rx"] + g["ra"] + pad,
+                            g["ry"] + g["rb"] + pad,
+                        )
+                    else:
+                        box = (
+                            g["bx"] - pad,
+                            g["by"] - pad,
+                            g["bx"] + g["L"] + g["stroke"] + pad,
+                            g["by"] + g["stroke"] + pad,
+                        )
+                    box = tuple(int(v) for v in box)
+                    for i, f in enumerate(r["frames"][1:], 1):
+                        f = f.crop(box)
+                        w = components(f, wave)
+                        # the bar also has its stop dot, a second piece of the wave's colour; the ring has none
+                        self.assertLessEqual(w, 2 if ind == "bar" else 1, f"frame {i}: stray pieces of the wave")
+                        self.assertGreaterEqual(w, 1, f"frame {i}: no wave at all")
+                        t = components(f, track)
+                        self.assertLessEqual(t, 2, f"frame {i}: stray pieces of the track")

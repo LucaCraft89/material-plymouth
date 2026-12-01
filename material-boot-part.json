@@ -2,10 +2,10 @@
   "manifest": 2,
   "name": "plymouth",
   "title": "Plymouth boot splash",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "summary": "boot splash that continues the GRUB theme",
   "core_api": 2,
-  "core_min": "1.0.0",
+  "core_min": "1.2.0",
   "entry": "bin/mgplugin.py",
   "commands": {
     "apply": "render the theme, install it and rebuild the initramfs (undone on any failure)",
@@ -43,6 +43,7 @@
   "conf": [
     "PLYMOUTH",
     "PLYMOUTH_BAR",
+    "PLYMOUTH_INDICATOR",
     "PLYMOUTH_MOTION"
   ],
   "install": {
@@ -61,8 +62,16 @@
     ],
     "questions": [
       {
-        "id": "bar", "title": "Loading bar", "kind": "choice", "default": "indeterminate", "target": {"conf": "PLYMOUTH_BAR"},
-        "help": "How the wavy loading bar behaves while the system starts.",
+        "id": "indicator", "title": "Loading indicator", "kind": "choice", "default": "ring", "target": {"conf": "PLYMOUTH_INDICATOR"},
+        "help": "The wavy loading indicator: a ring round the logo, or a straight bar.",
+        "options": [
+          {"value": "ring", "label": "Ring round the logo", "help": "A wavy ring runs round the distro logo (the straight bar where there is no logo to go round)."},
+          {"value": "bar", "label": "Straight bar", "help": "A wavy bar under the scene."}
+        ]
+      },
+      {
+        "id": "bar", "title": "Loading behaviour", "kind": "choice", "default": "indeterminate", "target": {"conf": "PLYMOUTH_BAR"},
+        "help": "How the wavy loading indicator behaves while the system starts.",
         "options": [
           {"value": "indeterminate", "label": "Keeps moving", "help": "The wave keeps running."},
           {"value": "progress", "label": "Fills as the boot progresses", "help": "The bar fills up as the boot goes on."}
