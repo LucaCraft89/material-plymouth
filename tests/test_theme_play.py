@@ -283,8 +283,19 @@ class Messages(Play):
         ink = self.hexc(down["look"].palette["onSurfaceVariant"])
         import re
 
-        sy = int(float(re.search(r"SLOT_Y = ([\d.]+)", (Path(self.tmp.name) / f"case{Play.n}/material/material.script").read_text())[1]))
-        slot = (W // 2 - 200, sy - 30, W // 2 + 200, sy + 30)  # where the script puts the message (rail with the ring has it lower)
+        sy = int(
+            float(
+                re.search(
+                    r"SLOT_Y = ([\d.]+)", (Path(self.tmp.name) / f"case{Play.n}/material/material.script").read_text()
+                )[1]
+            )
+        )
+        slot = (
+            W // 2 - 200,
+            sy - 30,
+            W // 2 + 200,
+            sy + 30,
+        )  # where the script puts the message (rail with the ring has it lower)
         self.assertLess(
             count(boot["frames"][1], ink, slot), 30, "in boot mode the slot holds the pills, not the message"
         )
@@ -339,9 +350,19 @@ class IndicatorOnScreen(Play):
                     g = theme.geometry(look, pl)
                     pad = int(g["stroke"] + g["amp"] + 4)
                     if g["ring"]:
-                        box = (g["rx"] - g["ra"] - pad, g["ry"] - g["rb"] - pad, g["rx"] + g["ra"] + pad, g["ry"] + g["rb"] + pad)
+                        box = (
+                            g["rx"] - g["ra"] - pad,
+                            g["ry"] - g["rb"] - pad,
+                            g["rx"] + g["ra"] + pad,
+                            g["ry"] + g["rb"] + pad,
+                        )
                     else:
-                        box = (g["bx"] - pad, g["by"] - pad, g["bx"] + g["L"] + g["stroke"] + pad, g["by"] + g["stroke"] + pad)
+                        box = (
+                            g["bx"] - pad,
+                            g["by"] - pad,
+                            g["bx"] + g["L"] + g["stroke"] + pad,
+                            g["by"] + g["stroke"] + pad,
+                        )
                     box = tuple(int(v) for v in box)
                     for i, f in enumerate(r["frames"][1:], 1):
                         f = f.crop(box)

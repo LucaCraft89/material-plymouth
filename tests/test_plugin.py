@@ -149,17 +149,44 @@ class Command(unittest.TestCase):
         self.assertEqual(self.mg("plymouth", "preview", "boot", str(a), *base)[0], 0)
         rc, text = self.mg("plymouth", "preview", "boot", str(b), "--no-indicator", "--geometry", str(js), *base)
         self.assertEqual(rc, 0, text)
-        self.assertIsNotNone(ImageChops.difference(Image.open(a), Image.open(b)).getbbox(), "the indicator is left out of the still")
+        self.assertIsNotNone(
+            ImageChops.difference(Image.open(a), Image.open(b)).getbbox(), "the indicator is left out of the still"
+        )
         spec = json.loads(js.read_text())
-        for k in ("L", "lam", "amp", "stroke", "gap", "step", "ring", "rx", "ry", "ra", "rb", "rc", "wave", "track", "mode", "period"):
+        for k in (
+            "L",
+            "lam",
+            "amp",
+            "stroke",
+            "gap",
+            "step",
+            "ring",
+            "rx",
+            "ry",
+            "ra",
+            "rb",
+            "rc",
+            "wave",
+            "track",
+            "mode",
+            "period",
+        ):
             self.assertIn(k, spec)
         self.assertEqual((spec["W"], spec["H"]), (640, 360))
         self.assertEqual(spec["ring"], 1)
         # the still without the indicator differs from the one with it only inside the ring's box
-        x0, x1 = spec["rx"] - spec["ra"] - spec["stroke"] - spec["amp"], spec["rx"] + spec["ra"] + spec["stroke"] + spec["amp"]
-        y0, y1 = spec["ry"] - spec["rb"] - spec["stroke"] - spec["amp"], spec["ry"] + spec["rb"] + spec["stroke"] + spec["amp"]
+        x0, x1 = (
+            spec["rx"] - spec["ra"] - spec["stroke"] - spec["amp"],
+            spec["rx"] + spec["ra"] + spec["stroke"] + spec["amp"],
+        )
+        y0, y1 = (
+            spec["ry"] - spec["rb"] - spec["stroke"] - spec["amp"],
+            spec["ry"] + spec["rb"] + spec["stroke"] + spec["amp"],
+        )
         box = ImageChops.difference(Image.open(a), Image.open(b)).getbbox()
-        self.assertTrue(box[0] >= x0 - 2 and box[2] <= x1 + 2 and box[1] >= y0 - 2 and box[3] <= y1 + 2, (box, (x0, y0, x1, y1)))
+        self.assertTrue(
+            box[0] >= x0 - 2 and box[2] <= x1 + 2 and box[1] >= y0 - 2 and box[3] <= y1 + 2, (box, (x0, y0, x1, y1))
+        )
 
     def test_a_logo_of_your_own_is_drawn_in_the_cookie(self):
         from PIL import Image
@@ -172,7 +199,18 @@ class Command(unittest.TestCase):
         def reds(conf, **env):
             (self.root / "etc/material-grub.conf").write_text(conf)
             out = self.root / "own.png"
-            rc, text = self.mg("plymouth", "preview", "boot", str(out), "--size", "1280x720", "--root", str(self.root), "--no-indicator", **env)
+            rc, text = self.mg(
+                "plymouth",
+                "preview",
+                "boot",
+                str(out),
+                "--size",
+                "1280x720",
+                "--root",
+                str(self.root),
+                "--no-indicator",
+                **env,
+            )
             self.assertEqual(rc, 0, text)
             im = Image.open(out).convert("RGB")
             return sum(1 for p in im.getdata() if p[0] > 190 and p[1] < 70 and p[2] < 70)

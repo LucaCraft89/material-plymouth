@@ -144,7 +144,16 @@ def tree_hash(path):
 def render(system, conf, overrides, osrel, W, H, out):
     """Render the theme for these settings into `out` (its .plymouth file points at the installed place). Returns (look, build info)."""
     look = adapter.look(conf, overrides, osrel, height=H)
-    info = theme.build(look, W, H, out, motion=conf["PLYMOUTH_MOTION"], bar=conf["PLYMOUTH_BAR"], indicator=conf["PLYMOUTH_INDICATOR"], install_dir=THEME_DIR)
+    info = theme.build(
+        look,
+        W,
+        H,
+        out,
+        motion=conf["PLYMOUTH_MOTION"],
+        bar=conf["PLYMOUTH_BAR"],
+        indicator=conf["PLYMOUTH_INDICATOR"],
+        install_dir=THEME_DIR,
+    )
     return look, info
 
 

@@ -142,7 +142,9 @@ def _plan(look, W, H, motion, bar, indicator):
 
     if style == "rail":
         put("card", Ly.card(look, W, H), 5)
-        dy = u(Ly.RING_RAIL_DOWN) if ring_ok else 0  # the ring round the card needs room: the title and the pills go down
+        dy = (
+            u(Ly.RING_RAIL_DOWN) if ring_ok else 0
+        )  # the ring round the card needs room: the title and the pills go down
 
         def down(layer):
             return (layer[0], layer[1], layer[2] + dy) if layer and layer[0] is not None else layer
@@ -153,7 +155,9 @@ def _plan(look, W, H, motion, bar, indicator):
         slot = (cx, u(701) + dy)  # where the pills are: the message takes their place
     else:
         x0 = None if style == "list" else R.split_x(W)
-        r = (discs if disc == "row_cookie" else (lambda f, *a, **k: f(*a, **k)))(Ly.row, look, W, H, x0, shift=u(Ly.RING_SHIFT) if ring_ok and style == "list" else 0)
+        r = (discs if disc == "row_cookie" else (lambda f, *a, **k: f(*a, **k)))(
+            Ly.row, look, W, H, x0, shift=u(Ly.RING_SHIFT) if ring_ok and style == "list" else 0
+        )
         g = r["geometry"]
         cookie_sprite("row_cookie", r["row_cookie"], 0.5, 3, morph_color=p["primary"])
         put("row_glyph", r["row_glyph"], 4)
@@ -177,7 +181,9 @@ def _plan(look, W, H, motion, bar, indicator):
     # cookie (there is no bigger one). (centre x, centre y, half width, half height, corner radius): a cookie is a circle, a card a rounded rectangle.
     ring = None
     if ring_ok:
-        name = {"split": "side_cookie" if "side_cookie" in pics else "side_card", "rail": "card"}.get(style, "row_cookie")
+        name = {"split": "side_cookie" if "side_cookie" in pics else "side_card", "rail": "card"}.get(
+            style, "row_cookie"
+        )
         im, x, y = pics[name]
         hw, hh = im.width / 2, im.height / 2
         radius = hw if name in ("side_cookie", "row_cookie") else (u(64) if name == "side_card" else min(hw, hh))
@@ -194,7 +200,11 @@ def geometry(look, pl):
     rounded rectangle (a circle when the radius is half the sides) a little outside the logo, run clockwise from the top centre."""
     u = look.R.u
     stroke, amp, lam, step = u(Ly.BAR_STROKE), u(Ly.BAR_AMP), u(Ly.BAR_LAM), u(Ly.BAR_STEP)
-    g = {"stroke": stroke, "gap": u(Ly.BAR_GAP) + stroke, "ring": 0}  # the gap between centres: edges apart + one stroke
+    g = {
+        "stroke": stroke,
+        "gap": u(Ly.BAR_GAP) + stroke,
+        "ring": 0,
+    }  # the gap between centres: edges apart + one stroke
     bx, by = pl["bar"]
     if pl["ring"]:
         cx, cy, hw, hh, rad = pl["ring"]
@@ -202,12 +212,31 @@ def geometry(look, pl):
         f = min(1.0, max(0.3, rad / u(140)))
         stroke = max(2, round(stroke * max(0.6, f)))
         amp, lam = round(amp * 1.4 * f, 2), lam * 2 * f
-        pad = round(amp + stroke / 2 + u(8))  # the wave dips inward by `amp`: the line runs far enough out that it never touches the logo
+        pad = round(
+            amp + stroke / 2 + u(8)
+        )  # the wave dips inward by `amp`: the line runs far enough out that it never touches the logo
         ra, rb, rc = hw + pad, hh + pad, rad + pad
         length = 4 * (ra - rc) + 4 * (rb - rc) + 2 * math.pi * rc
         waves = max(1, round(length / lam))  # a whole number of waves: the wave closes on itself at 100 %
-        g.update(stroke=stroke, gap=u(Ly.BAR_GAP) * max(0.6, f) + stroke, ring=1, rx=cx, ry=cy, ra=ra, rb=rb, rc=rc, L=length, lam=length / waves, amp=amp, bx=bx, by=by, pad=pad)
-        step = max(1.0, stroke / 3)  # dots a third of their size apart: they overlap into a solid line (at one stroke apart they showed as beads)
+        g.update(
+            stroke=stroke,
+            gap=u(Ly.BAR_GAP) * max(0.6, f) + stroke,
+            ring=1,
+            rx=cx,
+            ry=cy,
+            ra=ra,
+            rb=rb,
+            rc=rc,
+            L=length,
+            lam=length / waves,
+            amp=amp,
+            bx=bx,
+            by=by,
+            pad=pad,
+        )
+        step = max(
+            1.0, stroke / 3
+        )  # dots a third of their size apart: they overlap into a solid line (at one stroke apart they showed as beads)
     else:
         g.update(rx=0, ry=0, ra=0, rb=0, rc=0, L=u(Ly.BAR_W) - stroke, lam=lam, amp=amp, bx=bx, by=by, pad=0)
     if not pl["ring"]:
@@ -227,10 +256,10 @@ def point(g, length, off=0.0):
         return g["bx"] + g["stroke"] / 2 + length, g["by"] + g["stroke"] / 2 + off
     ra, rb, rc, cx, cy = g["ra"], g["rb"], g["rc"], g["rx"], g["ry"]
     sa, sb, q = ra - rc, rb - rc, rc * math.pi / 2
-    l = length % g["L"]
-    if l < sa:
-        return cx + l, cy - rb - off
-    l -= sa
+    ln = length % g["L"]
+    if ln < sa:
+        return cx + ln, cy - rb - off
+    ln -= sa
     for ax, ay, a0, straight in (
         (sa, -sb, -math.pi / 2, None),
         (None, None, None, ("v", 1)),
@@ -241,19 +270,19 @@ def point(g, length, off=0.0):
         (-sa, -sb, math.pi, None),
     ):
         if straight is None:
-            if l < q:
-                th = a0 + l / rc
+            if ln < q:
+                th = a0 + ln / rc
                 return cx + ax + (rc + off) * math.cos(th), cy + ay + (rc + off) * math.sin(th)
-            l -= q
+            ln -= q
         elif straight[0] == "v":
-            if l < 2 * sb:
-                return (cx + ra + off, cy - sb + l) if straight[1] > 0 else (cx - ra - off, cy + sb - l)
-            l -= 2 * sb
+            if ln < 2 * sb:
+                return (cx + ra + off, cy - sb + ln) if straight[1] > 0 else (cx - ra - off, cy + sb - ln)
+            ln -= 2 * sb
         else:
-            if l < 2 * sa:
-                return cx + sa - l, cy + rb + off
-            l -= 2 * sa
-    return cx - sa + l, cy - rb - off
+            if ln < 2 * sa:
+                return cx + sa - ln, cy + rb + off
+            ln -= 2 * sa
+    return cx - sa + ln, cy - rb - off
 
 
 def indicator_dots(g, s0, length, amp_scale=1.0, phase=0.0):
@@ -497,7 +526,9 @@ bar(0);""")
         a("fun refresh() {\n" + "\n".join(body) + "\n}\nPlymouth.SetRefreshFunction(refresh);")
     # ---- messages and the disk password prompt
     sx, sy = pl["slot"]
-    a('s_msg_shutdown = Sprite(load("msg_shutdown.png")); s_msg_reboot = Sprite(load("msg_reboot.png")); s_msg_updates = Sprite(load("msg_updates.png"));')
+    a(
+        's_msg_shutdown = Sprite(load("msg_shutdown.png")); s_msg_reboot = Sprite(load("msg_reboot.png")); s_msg_updates = Sprite(load("msg_updates.png"));'
+    )
     a(f"SLOT_X = {n(sx)}; SLOT_Y = {n(sy)};")
     a("""s_msg_shutdown.SetOpacity(0); s_msg_reboot.SetOpacity(0); s_msg_updates.SetOpacity(0);
 msg = 0;
@@ -550,7 +581,11 @@ def build(look, W, H, out, motion="full", bar="indeterminate", install_dir=None,
     out.mkdir(parents=True)
     pl = plan(look, W, H, motion, bar, indicator)
     pics = dict(pl["pics"])
-    for k, im in {**Ly.bar_assets(look, geometry(look, pl)["stroke"]), **Ly.prompt_assets(look), **Ly.message_assets(look)}.items():
+    for k, im in {
+        **Ly.bar_assets(look, geometry(look, pl)["stroke"]),
+        **Ly.prompt_assets(look),
+        **Ly.message_assets(look),
+    }.items():
         pics[k] = (im, 0, 0)
     for k, (im, _x, _y) in pics.items():
         im.save(out / f"{k}.png", optimize=True)
@@ -573,8 +608,8 @@ def indicator_spec(look, pl):
     spec.update(
         mode=pl["bar_mode"],
         every=pl["cad"]["bar"],  # 0: the wave stays still in place (motion off); else it travels
-        wave="#%02x%02x%02x" % tuple(hexc(look.palette["primary"])),
-        track="#%02x%02x%02x" % tuple(hexc(look.palette["secondaryContainer"])),
+        wave="#{:02x}{:02x}{:02x}".format(*hexc(look.palette["primary"])),
+        track="#{:02x}{:02x}{:02x}".format(*hexc(look.palette["secondaryContainer"])),
         W=pl["W"],
         H=pl["H"],
         speed=1.1,  # turns of the wave's phase per second
@@ -583,7 +618,19 @@ def indicator_spec(look, pl):
     return spec
 
 
-def preview(look, W, H, screen="boot", motion="full", bar="indeterminate", indicator="ring", progress=None, t=0.0, with_indicator=True, spec_out=None):
+def preview(
+    look,
+    W,
+    H,
+    screen="boot",
+    motion="full",
+    bar="indeterminate",
+    indicator="ring",
+    progress=None,
+    t=0.0,
+    with_indicator=True,
+    spec_out=None,
+):
     """A still of what the theme shows at rest, as a PIL RGB image: `boot` (the scene and the bar), `password` (the disk-password prompt with seven dots) or
     `shutdown` (the shutdown message) or `reboot` (the restart message). It is the real layers at the real positions, and every number that is not in a layer (the bar's geometry, the prompt's
     place, the message slot) is read from the script that build() writes, so the preview cannot drift from the theme. Used by the GUI."""
@@ -613,17 +660,23 @@ def preview(look, W, H, screen="boot", motion="full", bar="indeterminate", indic
     for r in pl["rot"]:
         im, x, y = pl["pics"][r["name"]]
         items.append((r["z"], im, x, y))
-    bars, prompts, msgs = Ly.bar_assets(look, geometry(look, pl)["stroke"]), Ly.prompt_assets(look), Ly.message_assets(look)
+    bars, prompts, msgs = (
+        Ly.bar_assets(look, geometry(look, pl)["stroke"]),
+        Ly.prompt_assets(look),
+        Ly.message_assets(look),
+    )
     if screen != "password" and with_indicator:
         g = geometry(look, pl)
         half = g["stroke"] / 2
         if progress is not None:  # a frame of the fill: the share of the boot done
             wave, track, stop = indicator_dots(g, 0, progress * g["L"], ramp(progress), t * 2 * math.pi * 1.1)
         else:  # at rest, as a still: the wave the script starts with
-            wave, track, stop = indicator_dots(g, 0, (0.45 if bar == "progress" else 0.38) * g["L"], 1.0, t * 2 * math.pi * 1.1)
-        for (x, y) in track:
+            wave, track, stop = indicator_dots(
+                g, 0, (0.45 if bar == "progress" else 0.38) * g["L"], 1.0, t * 2 * math.pi * 1.1
+            )
+        for x, y in track:
             items.append((5, bars["tdot"], int(x - half), int(y - half)))
-        for (x, y) in wave:
+        for x, y in wave:
             items.append((6, bars["dot"], int(x - half), int(y - half)))
         if stop:
             items.append((7, bars["stop"], int(stop[0] - half), int(stop[1] - half)))

@@ -59,8 +59,16 @@ def _parser():
     pv.add_argument("--bar", choices=("indeterminate", "progress"))
     pv.add_argument("--indicator", choices=("ring", "bar"))
     pv.add_argument("--size", help="WxH of the picture (default: the display's)")
-    pv.add_argument("--no-indicator", action="store_true", help="draw the scene without the loading indicator (a viewer draws it moving)")
-    pv.add_argument("--geometry", metavar="FILE", help="write the indicator's numbers (JSON) to FILE: what a viewer needs to draw it")
+    pv.add_argument(
+        "--no-indicator",
+        action="store_true",
+        help="draw the scene without the loading indicator (a viewer draws it moving)",
+    )
+    pv.add_argument(
+        "--geometry",
+        metavar="FILE",
+        help="write the indicator's numbers (JSON) to FILE: what a viewer needs to draw it",
+    )
     pv.add_argument("--root", default="", help=argparse.SUPPRESS)
     for x in (a, r, s):
         x.add_argument("--root", default="", help=argparse.SUPPRESS)
@@ -77,7 +85,9 @@ def _settings(core, root):
     for pr in problems:
         print(f"material-grub: overrides: {pr}", file=sys.stderr)
     text = (Path(root or "/") / "etc/os-release").read_text() if (Path(root or "/") / "etc/os-release").exists() else ""
-    if root and conf.get("LOGO_FILE"):  # a logo of your own lives under the root too (the editor's scratch root has its copy)
+    if root and conf.get(
+        "LOGO_FILE"
+    ):  # a logo of your own lives under the root too (the editor's scratch root has its copy)
         conf["LOGO_FILE"] = str(Path(root) / conf["LOGO_FILE"].lstrip("/"))
     return conf, overrides, adapter.parse_os_release(text)
 

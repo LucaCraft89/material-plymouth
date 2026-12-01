@@ -10,9 +10,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import support  # noqa: E402
-from support import ARCH, FEDORA  # noqa: E402
-
 from PIL import Image  # noqa: E402
+from support import ARCH, FEDORA  # noqa: E402
 
 from material_plymouth import adapter, theme  # noqa: E402
 
@@ -45,7 +44,18 @@ class Base(unittest.TestCase):
     def tearDownClass(cls):
         cls.tmp.cleanup()
 
-    def build(self, style="rail", motion="full", bar="indeterminate", osrel=FEDORA, conf=None, ov=None, W=1920, H=1080, indicator="ring"):
+    def build(
+        self,
+        style="rail",
+        motion="full",
+        bar="indeterminate",
+        osrel=FEDORA,
+        conf=None,
+        ov=None,
+        W=1920,
+        H=1080,
+        indicator="ring",
+    ):
         conf = dict(conf or self.conf, STYLE=style)
         look = adapter.look(conf, ov or self.ov, adapter.parse_os_release(osrel), height=H, c=self.c)
         out = Path(self.tmp.name) / f"{style}-{motion}-{bar}-{indicator}-{W}x{H}-{abs(hash(str(ov)))}"
@@ -103,7 +113,11 @@ class Cadence(Base):
         self.assertGreater(calm["bar"], full["bar"])
         self.assertEqual((calm["pulse"], calm["morph"]), (0, 0), "calm: no pulse, no morph")
         self.assertTrue(full["pulse"] and full["morph"])
-        self.assertLess(full["small"], full["large"], "the small shapes the eye follows are updated more often than the big faint ones")
+        self.assertLess(
+            full["small"],
+            full["large"],
+            "the small shapes the eye follows are updated more often than the big faint ones",
+        )
 
     def test_a_bigger_screen_updates_less_often(self):
         a, b = theme.cadence("full", 1080), theme.cadence("full", 2160)
@@ -137,8 +151,15 @@ class Cadence(Base):
         ev = [int(v) for v in re.findall(r"rot_ev\[\d+\] = (\d+)", s)]
         self.assertEqual(len(names), len(ev))
         by = dict(zip(names, ev))
-        self.assertLessEqual(by["cookie"] if "cookie" in by else min(ev), 2, "the cookie the eye follows is updated every other frame at most")
-        self.assertTrue(all(by[n] > by.get("cookie", 2) for n in names if n.startswith("bg_")), "the big faint shapes behind are updated less often")
+        self.assertLessEqual(
+            by["cookie"] if "cookie" in by else min(ev),
+            2,
+            "the cookie the eye follows is updated every other frame at most",
+        )
+        self.assertTrue(
+            all(by[n] > by.get("cookie", 2) for n in names if n.startswith("bg_")),
+            "the big faint shapes behind are updated less often",
+        )
         self.assertIn("(frame + ri) % rot_ev[ri] == 0", s, "staggered, so the frames cost about the same")
 
     def test_a_morph_only_in_the_list_styles_and_only_at_full(self):
@@ -200,7 +221,17 @@ class Options(Base):
     def test_the_prompt_and_the_messages_are_always_there(self):
         for style in ("rail", "list", "split"):
             r = self.build(style)
-            for n in ("pw_field", "pw_dot", "pw_label", "msg_shutdown", "msg_reboot", "msg_updates", "dot", "tdot", "stop"):
+            for n in (
+                "pw_field",
+                "pw_dot",
+                "pw_label",
+                "msg_shutdown",
+                "msg_reboot",
+                "msg_updates",
+                "dot",
+                "tdot",
+                "stop",
+            ):
                 self.assertTrue((r["dir"] / f"{n}.png").is_file(), f"{style}: {n}")
             for fn in ("SetDisplayPasswordFunction", "SetDisplayNormalFunction", "SetBootProgressFunction", "GetMode"):
                 self.assertIn(fn, r["script"])
@@ -320,7 +351,9 @@ class Indicator(unittest.TestCase):
             # the line is closed and continuous: no jump between neighbouring dots, and the last comes back to the first
             pts = wave + wave[:1]
             for a, b in zip(pts, pts[1:]):
-                self.assertLess(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5, g["stroke"], f"{style}: a gap in the line")
+                self.assertLess(
+                    ((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** 0.5, g["stroke"], f"{style}: a gap in the line"
+                )
             self.assertEqual(len(flat), len(wave))
 
     def test_the_ring_is_a_rounded_rectangle_round_the_big_logo(self):
@@ -344,16 +377,24 @@ class Indicator(unittest.TestCase):
         self.assertGreater(big["lam"], small["lam"])
         self.assertGreater(big["stroke"], small["stroke"])
         for g, name in ((big, "split"), (small, "list")):
-            self.assertGreaterEqual(g["pad"], g["amp"] + g["stroke"] / 2 + 4, f"{name}: the lowest point of the wave is clear of the logo")
+            self.assertGreaterEqual(
+                g["pad"], g["amp"] + g["stroke"] / 2 + 4, f"{name}: the lowest point of the wave is clear of the logo"
+            )
             dots = theme.indicator_dots(g, 0, g["L"], 1.0, 1.7)[0]
             nearest = min(((x - g["rx"]) ** 2 + (y - g["ry"]) ** 2) ** 0.5 for x, y in dots)
-            self.assertGreater(nearest - g["stroke"] / 2, g["rc"] - g["pad"], f"{name}: the wave stays outside the logo")
+            self.assertGreater(
+                nearest - g["stroke"] / 2, g["rc"] - g["pad"], f"{name}: the wave stays outside the logo"
+            )
 
     def test_the_dots_stay_in_budget(self):
         for style in ("split", "rail", "list"):
             _pl, g = self.geo(style, "ring")
-            self.assertLessEqual(g["L"] / g["step"], 520, style)  # the script moves all the wave's dots every frame (a few multiplications each)
-            self.assertLessEqual(g["step"], g["stroke"] / 2.5, f"{style}: dots must overlap into a solid line, not show as beads")
+            self.assertLessEqual(
+                g["L"] / g["step"], 520, style
+            )  # the script moves all the wave's dots every frame (a few multiplications each)
+            self.assertLessEqual(
+                g["step"], g["stroke"] / 2.5, f"{style}: dots must overlap into a solid line, not show as beads"
+            )
             self.assertLessEqual(g["tstep"], g["stroke"] / 2.5, f"{style}: the track too")
 
     def test_where_the_ring_goes(self):
